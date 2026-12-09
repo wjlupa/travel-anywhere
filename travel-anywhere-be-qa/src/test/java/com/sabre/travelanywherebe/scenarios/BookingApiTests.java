@@ -1,34 +1,32 @@
 package com.sabre.travelanywherebe.scenarios;
 
 import io.restassured.RestAssured;
-import io.restassured.http.ContentType;
 import io.restassured.response.Response;
-
+import org.testng.annotations.BeforeClass;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
+
+import java.util.UUID;
 
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertTrue;
 
 public class BookingApiTests {
+    private static final String BOOKING_PATH = "/booking";
+
+    @BeforeClass
+    public void configureApi() {
+        RestAssured.baseURI = System.getProperty("apiBaseUrl", "http://localhost:8080");
+    }
 
     @Test
     public void testCreateBookingHappyPath() {
-        String requestBody = "{\n" +
-                             "  \"hotelId\": \"100126882\",\n" +
-                             "  \"hotelName\": \"Studio Krakow Lea by Renters\",\n" +
-                             "  \"firstName\": \"Sabre\",\n" +
-                             "  \"lastName\": \"Academy\",\n" +
-                             "  \"birthDate\": \"2025-06-10\",\n" +
-                             "  \"email\": \"academy@sabre.com\",\n" +
-                             "  \"startDate\": \"2027-12-16\",\n" +
-                             "  \"endDate\": \"2027-12-26\",\n" +
-                             "  \"numberOfGuests\": 2\n" +
-                             "}";
+        BookingRequestPayload payload = BookingRequestPayload.defaultValidPayload()
+                .setEmail("qa+" + UUID.randomUUID() + "@sabre.com");
         Response response = RestAssured.given()
-                .contentType(ContentType.JSON)
-                .body(requestBody)
-                .post("http://localhost:8080/booking");
+                .contentType("application/json")
+                .body(payload)
+                .post(BOOKING_PATH);
         assertEquals(200, response.getStatusCode());
         assertTrue(response.getBody().asString().contains("Booking created successfully"));
     }
@@ -53,9 +51,9 @@ public class BookingApiTests {
                 .setEmail(invalidEmail);
 
         Response response = RestAssured.given()
-                .contentType(ContentType.JSON)
+                .contentType("application/json")
                 .body(payload)
-                .post("/booking");
+                .post(BOOKING_PATH);
 
         assertEquals(response.getStatusCode(), 400,
                 "Expected status 400 for invalid email case: " + description);
@@ -64,7 +62,9 @@ public class BookingApiTests {
 
     @Test
     public void testGetBookings() {
-        Response response = RestAssured.get("http://localhost:8080/booking");
+        Response response = RestAssured.get(BOOKING_PATH);
         assertEquals(200, response.getStatusCode());
+        assertTrue(response.jsonPath().getList("$") != null,
+                "GET /booking should return a JSON array, including when it is empty");
     }
 }
