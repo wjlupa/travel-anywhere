@@ -10,6 +10,7 @@ import org.testng.annotations.BeforeClass;
 
 public abstract class PlaywrightRunner {
     public static final String UI_URL = "http://localhost:3000";
+    protected static String atkToken = System.getProperty("atkToken");
 
     protected Playwright playwright;
     protected Browser browser;
@@ -22,7 +23,17 @@ public abstract class PlaywrightRunner {
                 .setHeadless(!Boolean.getBoolean("headed")));
         page = browser.newContext(new Browser.NewContextOptions().setBaseURL(UI_URL)).newPage();
 
-        new LoginPage(page).open().loginWithAtk(System.getProperty("atkToken"));
+        if (shouldLoginAtStart()) {
+            loginWithAtk(atkToken);
+        }
+    }
+
+    protected boolean shouldLoginAtStart() {
+        return true;
+    }
+
+    protected void loginWithAtk(String token) {
+        new LoginPage(page).open().loginWithAtk(token);
     }
 
     @AfterClass(alwaysRun = true)

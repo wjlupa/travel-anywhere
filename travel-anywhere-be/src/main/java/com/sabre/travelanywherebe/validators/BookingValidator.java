@@ -7,11 +7,16 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
+import java.time.Clock;
 import java.util.List;
 
 public class BookingValidator {
 
     public static void validateCreateBookingRequest(CreateBookingRequest createBookingRequest, List<Booking> existingBookings) {
+        validateCreateBookingRequest(createBookingRequest, existingBookings, Clock.systemDefaultZone());
+    }
+
+    public static void validateCreateBookingRequest(CreateBookingRequest createBookingRequest, List<Booking> existingBookings, Clock clock) {
         if (createBookingRequest.getHotelId() == null || createBookingRequest.getHotelId().isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Hotel ID is required");
         }
@@ -21,14 +26,14 @@ public class BookingValidator {
 
         // Validate startDate
         String startDateStr = createBookingRequest.getStartDate().toString();
-        FutureOrCurrentDateValidator futureStartDateValidator = new FutureOrCurrentDateValidator();
+        FutureOrCurrentDateValidator futureStartDateValidator = new FutureOrCurrentDateValidator(clock);
         if (!futureStartDateValidator.isValid(startDateStr)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Start date must be today or in the future");
         }
 
         // Validate endDate
         String endDateStr = createBookingRequest.getEndDate().toString();
-        FutureDateValidator futureEndDateValidator = new FutureDateValidator();
+        FutureDateValidator futureEndDateValidator = new FutureDateValidator(clock);
         if (!futureEndDateValidator.isValid(endDateStr)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "End date must be in the future");
         }
