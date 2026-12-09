@@ -6,6 +6,7 @@ import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.options.AriaRole;
 import com.microsoft.playwright.options.RequestOptions;
+import com.microsoft.playwright.options.WaitForSelectorState;
 import com.sabre.profilesui.qa.components.PlaywrightRunner;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
@@ -33,6 +34,14 @@ public class AuthenticationTests extends PlaywrightRunner {
 
     @Test
     public void validAtkUnlocksLocationSearchAndAuthenticatedNavigation() {
+        assertThat(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Login"))).isVisible();
+        assertThat(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Sign out"))).isHidden();
+
+        page.locator(".leaflet-container").click();
+        Locator unauthenticatedSearchError = page.locator(".alert.show")
+                .filter(new Locator.FilterOptions().setHasText("Failed to fetch locations. You may not be logged in."));
+        assertThat(unauthenticatedSearchError).isVisible();
+
         page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Login")).click();
         page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("ATK Token")).fill(atkToken);
         page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Login")).click();
@@ -53,6 +62,9 @@ public class AuthenticationTests extends PlaywrightRunner {
         seedBooking(email);
 
         page.navigate("http://localhost:3000/bookings");
+        // Wait for a terminal bookings state before evaluating visibility; the initial request is asynchronous.
+        page.locator(".list-group-item, .alert-heading, input[name='atk']").first()
+                .waitFor(new Locator.WaitForOptions().setState(WaitForSelectorState.VISIBLE));
         Locator booking = page.locator(".list-group-item").filter(new Locator.FilterOptions().setHasText(email));
         SoftAssert softly = new SoftAssert();
         softly.assertFalse(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Bookings")).isVisible(),
