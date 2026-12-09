@@ -4,7 +4,7 @@ import z, {TypeOf, undefined} from "zod";
 import {Formik} from "formik";
 import {toFormikValidationSchema} from "zod-formik-adapter";
 
-const formSchema = z.object({
+export const formSchema = z.object({
     firstName: z.string().min(1, "First name is required").max(40, "Max 40 characters"),
     lastName: z.string().min(1, "Last name is required").max(40, "Max 40 characters"),
     birthDate: z.preprocess(
