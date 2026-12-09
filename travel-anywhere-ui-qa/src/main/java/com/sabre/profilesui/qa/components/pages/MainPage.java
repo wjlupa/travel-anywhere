@@ -2,15 +2,16 @@ package com.sabre.profilesui.qa.components.pages;
 
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
+import com.microsoft.playwright.options.WaitForSelectorState;
 import com.sabre.profilesui.qa.components.LocationList;
 
 public class MainPage {
     private final Page page;
-    LocationList locationList;
+    private final LocationList locationList;
 
     public MainPage(Page page) {
         this.page = page;
-        locationList = new LocationList(page);
+        this.locationList = new LocationList(page);
     }
 
     public MainPage open() {
@@ -19,11 +20,22 @@ public class MainPage {
     }
 
     public MainPage clickOnMap() {
-        page.locator("div").filter(new Locator.FilterOptions().setHasText("+− Leaflet | © OpenStreetMap")).nth(3).click();
+        page.locator(".leaflet-container").click();
         return this;
     }
 
-    public  LocationList getLocationList() {
+    public MainPage waitForLocations() {
+        page.locator(".location").first().waitFor(new Locator.WaitForOptions()
+                .setState(WaitForSelectorState.VISIBLE));
+        return this;
+    }
+
+    public MainPage openFirstHotelReservation() {
+        page.locator(".location .btn").first().click();
+        return this;
+    }
+
+    public LocationList getLocationList() {
         return locationList;
     }
 }
