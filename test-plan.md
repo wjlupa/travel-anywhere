@@ -35,7 +35,7 @@ java ... org.testng.TestNG -excludegroups known-defect,requirements-unclear ... 
 | Playwright Java / Chromium (UI-QA) | 1.54.0 / build 1181 | repo; Chromium pobiera `playwright install` zgodnie z wersją biblioteki |
 | Node.js / npm | 22.16.0 / 10.9.2 (npm dołączony do Node) | **wybór**: wybraliśmy aktualne LTS dostępne lokalnie |
 | Next.js / React / TypeScript | 15.5.27 / 19.1.9 / 5.9.2 | repo |
-| Vitest / jsdom | ^4.1.12 / ^29.1.1 | **wybór**: Vitest 5 koliduje z istniejącym `@types/node@^20`, a jsdom 30+ wymaga Node>22.16 |
+| Vitest / jsdom | ~4.0.18 (z vite 7.3.8) / ^29.1.1 | **wybór**: Vitest 5 koliduje z istniejącym `@types/node@^20`. Vitest 4.1+ wywraca npm 10.9.2 (`edgesOut`): przez peer dependency na vite 8 npm dociąga `@vitejs/devtools-vitest`, a ten Vitest 5. W 4.0.x vite jest zwykłą zależnością, więc instalacja przechodzi. jsdom 30+ wymaga Node>22.16 |
 | React Testing Library (`react` / `dom` / `jest-dom` / `user-event`) | ^16.3.3 / ^10.4.2 / ^6.10.0 / ^14.6.14 | **wybór**: najnowsze wersje zgodne z React 19 i Vitest 4 |
 | Sabre API | środowisko cert (`api-crt.cert.havail.sabre.com`) | repo (adresy na sztywno w UI) |
 
@@ -92,11 +92,12 @@ Gdyby ktoś chciał regularnie uruchamiać testy i utrzymywać to repozytorium, 
 | Grupa | Kiedy | Co sprawdza test |
 |---|---|---|
 | `known-defect` | Potwierdziliśmy, że to błąd: aplikacja łamie wymaganie, specyfikację OpenAPI albo własną, jawnie zapisaną intencję w kodzie | Zachowanie **oczekiwane**, więc test pada, dopóki błąd nie zostanie naprawiony |
-| `requirements-unclear` | Nie wiadomo, jak powinno być: wymaganie milczy albo da się je czytać na dwa sposoby | Zachowanie, które **uznajemy za właściwe** w naszej interpretacji, opisanej w komentarzu |
+| `requirements-unclear` | Nie wiadomo, jak powinno być: wymaganie milczy, da się je czytać na dwa sposoby albo różne źródła (wymagania UI i BE, wymaganie i specyfikacja OpenAPI) mówią co innego | Zachowanie, które **uznajemy za właściwe** w naszej interpretacji, opisanej w komentarzu |
 
 Dlaczego tak:
 - Rozdzielamy dwie różne informacje. `known-defect` znaczy „do naprawy”, `requirements-unclear` znaczy „do ustalenia z właścicielem wymagań”. Jedna wspólna grupa `known-failure` je mieszała.
 - Test `requirements-unclear` zastępuje dyskusję nad user story **powtarzalnym, automatycznym przypadkiem**. Pokazuje dokładnie, o które zachowanie pytamy, a po ustaleniu wystarczy zostawić test albo odwrócić asercję.
+- **Rozbieżności między źródłami wymagań zgłaszamy.** Gdy wymagania UI i BE (albo wymaganie i specyfikacja) opisują to samo pole lub regułę inaczej, np. data urodzenia w przyszłości, długość nazwiska 40 vs 32 albo minimalna długość imienia 1 vs 2, nie wybieramy po cichu jednej wersji. Test dostaje `requirements-unclear`, a pozycja w `errors.txt` linię „Do zgłoszenia PO” z pytaniem do product ownera, która wersja jest poprawna. Takie rozbieżności powinny być docelowo rozstrzygnięte w samych wymaganiach.
 - Wyłączenie testu (`enabled = false`, `@Disabled`) albo odwrócenie wyniku (`expectedExceptions`) ukryłoby problem, więc tego nie robimy.
 
 Oznaczenie:
@@ -166,7 +167,7 @@ Uruchamianie:
 - Wartością jest tu precyzja granicy „dziś”, której przez API nie da się sprawdzić bez ryzyka.
 - Do walidatorów wstrzykujemy `java.time.Clock`. Dziś wołają `LocalDate.now()` bez argumentów, więc test zależy od zegara systemowego i nie może sprawdzić granicy deterministycznie.
   - Walidatory to zwykłe klasy, a nie beany Springa: `BookingValidator.validateCreateBookingRequest(...)` jest statyczne i sam tworzy pozostałe walidatory przez `new`.
-  - Każdy walidator dostaje drugi konstruktor z parametrem `Clock`. Konstruktor bezargumentowy zostaje i używa `Clock.systemDefaultZone()`. `BookingValidator` dostaje przeciążenie z parametrem `Clock`, a obecna sygnatura deleguje do niego z zegarem systemowym.
+  - Walidatory zależne od dzisiejszej daty (`FutureDateValidator`, `FutureOrCurrentDateValidator`) dostają drugi konstruktor z parametrem `Clock`. `EndDateAfterStartDateValidator` porównuje tylko dwie podane daty, więc nie dostaje zegara, bo byłby nieużywany. Konstruktor bezargumentowy zostaje i używa `Clock.systemDefaultZone()`. `BookingValidator` dostaje przeciążenie z parametrem `Clock`, a obecna sygnatura deleguje do niego z zegarem systemowym.
   - `BookingController` i zachowanie aplikacji się nie zmieniają.
   - W testach podajemy `Clock.fixed(...)`. Dzięki temu można sprawdzić przypadek „tuż przed północą” i testy nie zależą od dnia, w którym są uruchamiane.
 - Dlaczego warto zmienić kod BE:
@@ -180,8 +181,9 @@ Uruchamianie:
 <summary><b>3. <code>EndDateAfterStartDateValidator</code>: koniec po początku.</b></summary>
 
 - Pozytywne: koniec kilka dni po początku, zakres przechodzący przez koniec roku.
-- Negatywne: koniec przed początkiem, niepoprawny format którejkolwiek daty, brak (`null`) którejkolwiek daty.
+- Negatywne: koniec przed początkiem, niepoprawny format którejkolwiek daty.
 - Brzegowe: koniec równy początkowi (odrzucony) i koniec dokładnie dzień po początku (przyjęty).
+- Brak (`null`) daty: walidator celowo zwraca `true`, bo brakujące pole odrzuca `@NotNull` z wygenerowanego modelu (komentarz w kodzie). Unit test sprawdza to przekazanie odpowiedzialności, a faktyczne odrzucenie braku daty (400) sprawdza API 2.
 
 </details>
 
@@ -196,7 +198,7 @@ Uruchamianie:
   - liczba gości 1 i 10 (OK) oraz 0 i 11 (błąd);
   - imię i nazwisko o długości 1 i 40 znaków (OK) oraz 0 i 41 (błąd);
   - data startu dziś (wymaganie: „cannot be in the past”, więc ma przejść; UI ją odrzuca, więc ten przypadek to `known-defect`) i wczoraj;
-  - koniec równy początkowi (błąd) i dzień po początku (OK).
+  - koniec równy początkowi (błąd; schemat go przyjmuje, więc to `known-defect`) i dzień po początku (OK).
 - Jedyna zmiana w kodzie UI to dodanie `export` przy schemacie. Zachowanie aplikacji się nie zmienia.
 - Dlaczego eksportujemy: i tak modyfikujemy `travel-anywhere-ui` (zależności testowe, konfiguracja Vitest, skrypt `npm test`), więc udostępnienie schematu do testów jest naturalnym krokiem. Test czystej funkcji jest szybszy i nie zależy od Formika ani DOM, a błąd wskazuje wprost na regułę walidacji.
 - To, co użytkownik faktycznie widzi w formularzu, sprawdza Integracyjne UI 4. Tam wychodzi defekt z `errors.txt` „Puste pola formularza pokazują "Required"…”: schemat ma poprawne komunikaty, ale formularz ich nie pokazuje.
@@ -209,7 +211,7 @@ Uruchamianie:
 - Komponent prezentacyjny bez sieci i mapy, więc idealny do React Testing Library.
 - Pozytywne: hotel z kompletem pól pokazuje wszystkie pola i przycisk Order prowadzący do `/form/{Id}`.
 - Negatywne: kategorie AIR, RAIL i CAR nie mają przycisku Order.
-- Brzegowe: lokalizacja bez żadnego pola opcjonalnego (tylko nazwa) i lokalizacja z każdym polem opcjonalnym brakującym osobno. Brakujące pole nie może się wyświetlić jako pusta etykieta (wymaganie: „If field is missing it should not be displayed”).
+- Brzegowe: lokalizacja bez żadnego pola opcjonalnego (tylko nazwa) i lokalizacja z każdym polem opcjonalnym brakującym osobno. Brakujące pole nie może się wyświetlić jako pusta etykieta (wymaganie: „If field is missing it should not be displayed”). Odległość 0 to wartość, a nie brak pola, więc musi się wyświetlić (`known-defect`, bo UI ją ukrywa).
 
 </details>
 
@@ -244,7 +246,7 @@ Uruchamianie:
 - Negatywne: brak każdego wymaganego pola osobno (`null`), pusty `hotelId`, niepoprawny email, data startu w przeszłości, koniec przed początkiem, data urodzenia w przyszłości, niepoprawny format daty, ciało, które nie jest JSON-em.
 - Brzegowe (każda granica z obu stron):
   - `hotelName`, `firstName`, `lastName`: 1 znak (400) i 2 znaki (OK);
-  - `lastName`: 32 znaki (OK) i 33 znaki (400). Spec BE ma `maxLength: 32`, a UI i wymaganie pozwalają na 40;
+  - `lastName`: 32 znaki (OK) i 41 znaków (400). 33 i 40 znaków to `requirements-unclear`: spec BE ma `maxLength: 32`, a UI i wymaganie pozwalają na 40, więc test oczekuje 200 według wymagania i do czasu decyzji PO pada;
   - data startu dziś (OK) i wczoraj (400);
   - koniec równy początkowi (400) i dzień po początku (OK).
 - Po każdym 400 sprawdzamy, że rezerwacja nie została zapisana.
@@ -383,5 +385,6 @@ Uruchamianie:
 - Każdy może w dowolnym momencie dopisać swoją obserwację na końcu `errors.txt`, w tym samym formacie. Nie musi to być wynik testu: wystarczy coś zauważonego w kodzie albo przy ręcznym klikaniu, a niepotwierdzone pozycje mają oznaczenie NIEPOTWIERDZONE.
 - Pozycji nie numerujemy. Numeracja wymaga utrzymania (przy usunięciu albo wstawieniu pozycji) i powoduje konflikty, gdy dwie osoby dopiszą coś równolegle na różnych branchach. Pozycję identyfikuje tytuł.
 - Nowy defekt znaleziony przez test najpierw dopisujemy do `errors.txt`, a dopiero potem oznaczamy test grupą.
+- `.gitattributes` ustawia dla `errors.txt` strategię `merge=union`. Gdy dwie osoby dopiszą pozycje na końcu pliku na różnych branchach, git połączy obie części bez konfliktu. To kolejny powód, dla którego pozycje nie mają numerów. Po takim merge'u warto przejrzeć koniec pliku, bo union nie wykrywa duplikatów.
 
 </details>

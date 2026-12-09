@@ -9,9 +9,14 @@ JAK DODAWAĆ: każdy może w dowolnym momencie dopisać nową obserwację na ko�
 w tym samym formacie co pozostałe pozycje. Pozycji nie numerujemy: numeracja wymaga
 utrzymania i powoduje konflikty przy merge'ach. Pozycję identyfikuje jej tytuł.
 Obserwacja, której nie udało się jeszcze potwierdzić, dostaje oznaczenie NIEPOTWIERDZONE.
-Każdą pozycję sprawdziłem w kodzie źródłowym (UI, BE, spec OpenAPI) i w plikach
-wymagań. Aplikacji nie uruchamiałem. Kroki reprodukcji wynikają z kodu. Rzeczy, których
-nie da się potwierdzić z samego kodu, są oznaczone jako "NIEPOTWIERDZONE".
+Pozycje są sprawdzone w kodzie źródłowym (UI, BE, spec OpenAPI) i w plikach wymagań,
+a część także w działającej aplikacji (wtedy pozycja mówi "Potwierdzone"). Rzeczy, których
+nie udało się potwierdzić, są oznaczone jako "NIEPOTWIERDZONE".
+
+ROZBIEŻNOŚCI MIĘDZY WYMAGANIAMI: gdy wymagania UI i BE (albo wymaganie i specyfikacja
+OpenAPI) mówią co innego o tym samym polu lub regule, pozycja ma klasyfikację
+requirements-unclear i trafia do zgłoszenia do product ownera z pytaniem, która wersja
+jest poprawna. Takie pozycje mają linię "Do zgłoszenia PO".
 Data: 2026-12-09 (branch test-plan).
 
 Klasyfikacje (zgodnie z test-plan.md):
@@ -60,7 +65,7 @@ Wzorcowe, poprawne ciało POST (dalej nazywane BODY_OK):
 ========================================================================
 Lista wyników (Location) nie wyświetla pola Country
 ========================================================================
-Klasyfikacja: defekt (bez testu)
+Klasyfikacja: known-defect
 
 Źródło oczekiwania:
 - travel-anywhere-requirements/ui/location-search.md: "Each result consist of field: ...
@@ -78,10 +83,10 @@ Kroki reprodukcji:
   2. Kliknij na mapie w okolicy Krakowa (domyślny środek mapy).
   3. Poczekaj na listę wyników w prawym panelu.
   4. Obejrzyj dowolny wynik: nie ma na nim linii "Country: ...".
-  NIEPOTWIERDZONE: nie sprawdziłem, czy odpowiedź Sabre Geo Search faktycznie zawiera pole
-  Country. Z kodu wynika tylko, że UI nie wyświetliłby go nawet wtedy, gdy Sabre je zwróci.
+  Potwierdzone 2026-12-09: odpowiedź Sabre cert Geo Search zawiera pole Country (np. "PL"),
+  a UI go nie wyświetla.
 
-Powiązany test: brak.
+Powiązany test: Unit UI 2 (Location.test.tsx, grupa known-defect).
 Miejsce w kodzie:
 - travel-anywhere-ui/components/Location.tsx:19-22 (renderowane pola, brak Country, linia 22
   to dodatkowe "Category:").
@@ -266,8 +271,8 @@ Kroki reprodukcji:
      within the specified date range.".
   To samo dzieje się w odwrotnej kolejności (B kończy się w dniu, w którym zaczyna się A).
 
-Powiązany test: Unit BE 1 (BookingValidator). Test jest w planie, ale jeszcze nie istnieje.
-Na branchu test-plan nie ma katalogu travel-anywhere-be/src/test.
+Powiązany test: Unit BE 1 (BookingValidatorTest, oba kierunki) i API 4 (przez HTTP),
+grupa requirements-unclear.
 Miejsce w kodzie:
 - travel-anywhere-be/src/main/java/com/sabre/travelanywherebe/validators/BookingValidator.java:64
 
@@ -314,11 +319,10 @@ Kroki reprodukcji:
        -d '{"hotelId":"100126882","hotelName":"Studio Krakow Lea by Renters","firstName":"Jan","lastName":"Kowalski","birthDate":"1990-01-01","email":"username@domain","startDate":"<dziś+20>","endDate":"<dziś+22>","numberOfGuests":2}'
      Faktyczne: 200.
 
-Powiązany test: API 2. Na tym branchu istnieje już jako
-travel-anywhere-be-qa/src/test/java/com/sabre/travelanywherebe/scenarios/BookingApiTests.java:46-61
-(testCreateBookingWithInvalidEmailShouldFailKnownIssue). Oba przypadki mają tam jeszcze
-wspólną grupę "known-failure". Według planu trzeba je rozdzielić na known-defect (pusty email)
-i requirements-unclear ("username@domain").
+Powiązany test: API 2, osobno dla każdego przypadku:
+testCreateBookingWithEmptyEmailShouldFailKnownDefect (known-defect) i
+testCreateBookingWithEmailWithoutTopLevelDomainRequirementsUnclear (requirements-unclear).
+Do zgłoszenia PO ("username@domain"): UI wymaga kropki w domenie, BE nie.
 Miejsce w kodzie:
 - travel-anywhere-be/target/generated-sources/openapi/src/main/java/com/sabre/academy/booking/model/CreateBookingRequest.java:179
   (plik generowany ze specyfikacji booking-api.yml:109-111).
@@ -348,9 +352,7 @@ Kroki reprodukcji:
        -d '{"hotelId":"100126882","hotelName":"Studio Krakow Lea by Renters","firstName":"Jan","lastName":"Kowalski","birthDate":"1990-01-01","email":"json-test-1@example.com","startDate":"<dziś+10>","endDate":"<dziś+12>","numberOfGuests":2}'
   2. Faktyczne ciało: Booking created successfully with ID: 3f1c...-....
      Oczekiwane: {"id":"3f1c...-..."}
-  NIEPOTWIERDZONE: dokładny nagłówek Content-Type. Dla ResponseEntity<String> i domyślnego
-  nagłówka Accept curl-a (*/*) Spring powinien zwrócić text/plain;charset=UTF-8, ale z samego
-  kodu tego nie zweryfikowałem. Sprawdź w wyniku curl -i.
+  Potwierdzone 2026-12-09: nagłówek Content-Type to text/plain;charset=UTF-8 (także dla 409).
 
 Powiązany test: API 1 (osobny test oczekujący JSON-a, grupa known-defect).
 Miejsce w kodzie:
@@ -437,9 +439,7 @@ Kroki reprodukcji:
        -d '{"hotelId":"100126882","hotelName":"Studio Krakow Lea by Renters","firstName":"Jan","lastName":"Kowalski","birthDate":"1990-01-01","email":"x@example.com","startDate":"<dziś+12>","endDate":"<dziś+10>","numberOfGuests":2}'
      daje 400, a treść zawiera "End date must be after start date". Błędy Bean Validation
      (np. hotelName krótszy niż 2 znaki) zwracają ogólne ciało 400 bez powodu (CLAUDE.md, Gotchas).
-  NIEPOTWIERDZONE: zachowanie pól po błędzie. Z kodu wynika, że Formik nie resetuje wartości
-  (nie ma resetForm, a komponent nie jest odmontowywany), więc dane powinny zostać.
-  Nie sprawdzałem tego w przeglądarce.
+  Potwierdzone 2026-12-09 w przeglądarce: po błędzie wpisane dane zostają w polach.
 
 Powiązany test: Integracyjne UI 4 (osobny test, grupa requirements-unclear).
 Miejsce w kodzie:
@@ -451,7 +451,7 @@ Miejsce w kodzie:
 ========================================================================
 Widok Bookings: wiersz dat bez dwukropków wymaganych w formacie
 ========================================================================
-Klasyfikacja: defekt (bez testu)
+Klasyfikacja: known-defect
 
 Źródło oczekiwania:
 - travel-anywhere-requirements/ui/view-bookings.md: "From: <startDate> to: <endDate>, for
@@ -465,7 +465,7 @@ Kroki reprodukcji:
   1. Utwórz rezerwację curl-em jak w "Logowanie ATK nie weryfikuje tokenu...", krok 1.
   2. Otwórz http://localhost:3000/bookings i obejrzyj drugi wiersz pozycji.
 
-Powiązany test: brak.
+Powiązany test: Integracyjne UI 5 (MockedUiTests.shouldRenderBookingDatesInRequiredFormat, grupa known-defect).
 Miejsce w kodzie:
 - travel-anywhere-ui/app/bookings/page.tsx:69
 
@@ -502,6 +502,7 @@ Klasyfikacja: requirements-unclear
 - travel-anywhere-be/src/main/resources/spec/booking-api.yml:105: lastName "maxLength: 32".
 Wymaganie i specyfikacja sobie przeczą. Przyjęta interpretacja: obowiązuje wymaganie (40),
 bo to ono opisuje produkt.
+Do zgłoszenia PO: czy limit nazwiska to 40 (wymaganie, UI), czy 32 (specyfikacja BE).
 
 Oczekiwane (nasza interpretacja): nazwisko o długości 33-40 znaków jest przyjmowane.
 Faktyczne: UI je przepuszcza, a BE odrzuca ogólnym 400 bez powodu.
@@ -529,6 +530,7 @@ Klasyfikacja: requirements-unclear
 - booking-api.yml:101 i :104: firstName i lastName "minLength: 2". Schemat UI wymaga 1 znaku.
 Przyjęta interpretacja: UI i BE powinny mieć tę samą regułę, żeby użytkownik dostał
 konkretny komunikat w formularzu zamiast ogólnego błędu po wysłaniu.
+Do zgłoszenia PO: jaka jest minimalna długość imienia i nazwiska (1 w UI, 2 w BE).
 
 Oczekiwane (nasza interpretacja): jednoliterowe imię jest odrzucane już w formularzu
 z komunikatem albo przyjmowane przez BE.
@@ -549,7 +551,7 @@ Miejsce w kodzie:
 ========================================================================
 Formularz UI odrzuca dzisiejszą datę startu, którą BE i wymaganie dopuszczają
 ========================================================================
-Klasyfikacja: known-defect (NIEPOTWIERDZONE w przeglądarce)
+Klasyfikacja: known-defect
 
 Źródło oczekiwania:
 - travel-anywhere-requirements/ui/hotel-booking.md: Start Date "cannot be in the past".
@@ -566,7 +568,8 @@ Kroki reprodukcji:
   Warunki: UI uruchomione (BE i ATK niepotrzebne do samej walidacji).
   1. Otwórz http://localhost:3000/form/100126882.
   2. Ustaw Start Date na dzisiejszą datę, End Date na jutro, resztę pól poprawnie, kliknij "Submit".
-  3. Oczekiwane: brak błędu przy Start Date. Faktycznie (z kodu): "Start date cannot be in the past".
+  3. Oczekiwane: brak błędu przy Start Date. Faktycznie: "Start date cannot be in the past".
+  Potwierdzone 2026-12-09 w przeglądarce i testem unit schematu.
 
 Powiązany test: Unit UI 1 (brzegowe: data startu dziś), Integracyjne UI 4.
 Miejsce w kodzie:
@@ -594,3 +597,121 @@ Kroki reprodukcji:
 Powiązany test: brak.
 Miejsce w kodzie:
 - travel-anywhere-ui/components/HotelDetails.tsx:16-18
+
+
+========================================================================
+BE przyjmuje niecałkowitą liczbę gości i ją obcina
+========================================================================
+Klasyfikacja: known-defect
+
+Źródło oczekiwania:
+- travel-anywhere-be/src/main/resources/spec/booking-api.yml: numberOfGuests ma "type: integer",
+  "minimum: 1", "maximum: 10".
+- travel-anywhere-requirements/ui/hotel-booking.md: Number of Guests "min: 1", "max: 10".
+
+Oczekiwane: 400 dla wartości, która nie jest liczbą całkowitą (np. 2.5).
+Faktyczne: 200, a rezerwacja jest zapisana z numberOfGuests = 2. Wartość 10.9 zapisuje się jako 10.
+Jackson domyślnie (ACCEPT_FLOAT_AS_INT) obcina liczby niecałkowite przy mapowaniu na Integer,
+więc Bean Validation widzi już poprawną liczbę. Tekst ("two") daje poprawnie 400.
+Potwierdzone 2026-12-09 curl-em i testem API.
+
+Kroki reprodukcji:
+  Warunki: BE uruchomiony.
+  1. curl -i -X POST http://localhost:8080/booking -H 'Content-Type: application/json' \
+       -d '{"hotelId":"100126882","hotelName":"Studio Krakow Lea by Renters","firstName":"Jan","lastName":"Kowalski","birthDate":"1990-01-01","email":"guests-float-1@example.com","startDate":"<dziś+10>","endDate":"<dziś+12>","numberOfGuests":2.5}'
+     Oczekiwane: 400. Faktyczne: 200 "Booking created successfully with ID: <uuid>".
+  2. curl 'http://localhost:8080/booking?name=Kowalski'  ->  rezerwacja z "numberOfGuests":2.
+
+Powiązany test: API 3, BookingApiTests.testCreateBookingWithFractionalNumberOfGuestsShouldFailKnownDefect
+(grupa known-defect).
+Miejsce w kodzie:
+- travel-anywhere-be/src/main/resources/spec/booking-api.yml (numberOfGuests, type: integer).
+- travel-anywhere-be: domyślna konfiguracja Jacksona w Spring Boot (brak
+  spring.jackson.deserialization.accept-float-as-int=false).
+
+
+========================================================================
+BE przyjmuje datę urodzenia w przyszłości
+========================================================================
+Klasyfikacja: requirements-unclear
+
+Źródło oczekiwania:
+- travel-anywhere-requirements/ui/hotel-booking.md: Birth Date "must be in the past" (formularz UI
+  to sprawdza: "Birth date cannot be in the future").
+- travel-anywhere-requirements/be/post-booking.md wymienia Birth Date tylko jako pole wymagane,
+  a booking-api.yml nie ma dla niego żadnej reguły.
+Wymagania UI i BE mówią co innego: UI ma regułę, BE jej nie ma. Nie wiadomo, czy reguła
+z formularza obowiązuje też API. Przyjęta interpretacja: tak, bo to reguła domenowa, a API
+można wywołać z pominięciem UI.
+Do zgłoszenia PO: czy data urodzenia w przyszłości ma być odrzucana także przez API.
+
+Oczekiwane (nasza interpretacja): 400 dla birthDate w przyszłości.
+Faktyczne: 200 i rezerwacja zapisana. Potwierdzone 2026-12-09 curl-em i testem API.
+
+Kroki reprodukcji:
+  Warunki: BE uruchomiony.
+  1. curl -i -X POST http://localhost:8080/booking -H 'Content-Type: application/json' \
+       -d '{"hotelId":"100126882","hotelName":"Studio Krakow Lea by Renters","firstName":"Jan","lastName":"Kowalski","birthDate":"<dziś+365>","email":"birth-future-1@example.com","startDate":"<dziś+10>","endDate":"<dziś+12>","numberOfGuests":2}'
+     Oczekiwane (nasza interpretacja): 400. Faktyczne: 200.
+
+Powiązany test: API 2, BookingApiTests.testCreateBookingWithBirthDateInFutureRequirementsUnclear
+(grupa requirements-unclear).
+Miejsce w kodzie:
+- travel-anywhere-be/src/main/java/com/sabre/travelanywherebe/validators/BookingValidator.java
+  (brak sprawdzenia birthDate).
+- travel-anywhere-be/src/main/resources/spec/booking-api.yml (birthDate: tylko format: date).
+
+
+========================================================================
+Formularz UI przyjmuje datę końca równą dacie startu
+========================================================================
+Klasyfikacja: known-defect
+
+Źródło oczekiwania:
+- travel-anywhere-requirements/ui/hotel-booking.md: End Date "must be after start date".
+- BE odrzuca endDate = startDate (BookingValidator: "End date must be after start date").
+
+Oczekiwane: data końca równa dacie startu jest odrzucana w formularzu komunikatem
+"End date must be after start date".
+Faktyczne: schemat Zod zgłasza błąd tylko dla endDate < startDate, więc równe daty
+przechodzą walidację UI. Formularz wysyła POST, a BE odpowiada 400 i użytkownik widzi
+tylko ogólne "Error! Error during booking creation.".
+
+Kroki reprodukcji:
+  Warunki: UI uruchomione (BE i ATK niepotrzebne do samej walidacji).
+  1. Otwórz http://localhost:3000/form/100126882.
+  2. Wypełnij poprawnie wszystkie pola, Start Date i End Date ustaw na <dziś+10>, kliknij "Submit".
+  3. Oczekiwane: błąd pod End Date. Faktycznie: brak błędu walidacji i wysłany POST
+     (DevTools > Network), a z działającym BE alert "Error! Error during booking creation.".
+  Potwierdzone testem unit (schemat wywołany bezpośrednio), 2026-12-09.
+
+Powiązany test: Unit UI 1 (HotelReservationForm.test.ts, "[known-defect] rejects an end date
+equal to the start date").
+Miejsce w kodzie:
+- travel-anywhere-ui/components/HotelReservationForm.tsx:22 (warunek data.endDate < data.startDate).
+
+
+========================================================================
+Lista wyników ukrywa odległość 0 KM
+========================================================================
+Klasyfikacja: known-defect
+
+Źródło oczekiwania:
+- travel-anywhere-requirements/ui/location-search.md: Distance "Distance: <distance> KM" oraz
+  "If field is missing it should not be displayed." 0 to wartość, a nie brak pola.
+
+Oczekiwane: wynik z Distance = 0 pokazuje "Distance: 0 KM".
+Faktyczne: Location.tsx sprawdza pole warunkiem marker.Distance ? ... : null, więc 0 jest
+traktowane jak brak wartości i linia Distance znika.
+
+Kroki reprodukcji:
+  Warunki: UI uruchomione, zalogowany przez ATK (<ATK>).
+  1. Otwórz http://localhost:3000/ i kliknij na mapie dokładnie w miejscu hotelu (Sabre zwraca
+     wtedy Distance 0 albo bliskie 0; wartości >= 0.01 wyświetlają się poprawnie).
+  2. Obejrzyj wynik z odległością 0: nie ma na nim linii "Distance: ...".
+  NIEPOTWIERDZONE na prawdziwym Sabre: nie trafiłem kliknięciem w wynik z Distance 0.
+  Potwierdzone testem unit z Distance = 0, 2026-12-09.
+
+Powiązany test: Unit UI 2 (Location.test.tsx, "[known-defect] shows a distance of 0 KM").
+Miejsce w kodzie:
+- travel-anywhere-ui/components/Location.tsx:20
