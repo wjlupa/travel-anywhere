@@ -10,6 +10,40 @@
 | Integracyjne UI | `travel-anywhere-ui-qa` | Playwright + `page.route` | 5 | UI | nie |
 | E2E (systemowe) | `travel-anywhere-ui-qa` | Playwright | 3 | UI + BE + Sabre cert | **tak** |
 
+Testy, które celowo nie przechodzą, mają jedną z dwóch grup: **`known-defect`** (potwierdzony błąd aplikacji) albo **`requirements-unclear`** (wymaganie niejasne, test sprawdza naszą interpretację). Zielony build wykluczający obie grupy:
+
+```bash
+mvn test -DexcludedGroups=known-defect,requirements-unclear                 # travel-anywhere-be, travel-anywhere-be-qa
+java ... org.testng.TestNG -excludegroups known-defect,requirements-unclear ...   # travel-anywhere-ui-qa
+```
+
+## Środowisko
+
+<details>
+<summary><b>Testowałem na wersjach z tabeli poniżej. Inne wersje narzędzi mogą dawać inne wyniki.</b></summary>
+
+„Źródło” mówi, skąd wzięła się wersja: **repo** to wersja ustalona w oryginalnym kodzie (`pom.xml`, `package.json`), **środowisko** to to, co było zainstalowane lokalnie, a **wybór** to decyzja podjęta w trakcie.
+
+| Element | Wersja | Źródło |
+|---|---|---|
+| System | macOS (Darwin 25.6) | środowisko |
+| JDK | OpenJDK 25.0.4 (JetBrains JBR), kompilacja z target 21 | JDK: środowisko; target 21: repo |
+| Maven | 3.10.2 | środowisko |
+| Spring Boot (BE) | 3.5.5 | repo |
+| JUnit Jupiter / AssertJ / Mockito | 5.12.2 / 3.27.4 / 5.17.0 | repo (`spring-boot-starter-test`, wersje zarządzane przez Spring Boot) |
+| TestNG / REST Assured / Jackson (BE-QA) | 7.10.2 / 5.5.6 / 2.17.0 | repo |
+| Playwright Java / Chromium (UI-QA) | 1.54.0 / build 1181 | repo; Chromium pobiera `playwright install` zgodnie z wersją biblioteki |
+| Node.js / npm | 22.16.0 / 10.9.2 (npm dołączony do Node) | **wybór**: wybraliśmy aktualne LTS dostępne lokalnie |
+| Next.js / React / TypeScript | 15.5.27 / 19.1.9 / 5.9.2 | repo |
+| Vitest / jsdom | ^4.1.12 / ^29.1.1 | **wybór**: Vitest 5 koliduje z istniejącym `@types/node@^20`, a jsdom 30+ wymaga Node>22.16 |
+| React Testing Library (`react` / `dom` / `jest-dom` / `user-event`) | ^16.3.3 / ^10.4.2 / ^6.10.0 / ^14.6.14 | **wybór**: najnowsze wersje zgodne z React 19 i Vitest 4 |
+| Sabre API | środowisko cert (`api-crt.cert.havail.sabre.com`) | repo (adresy na sztywno w UI) |
+
+- Nowe zależności dobieramy tak, żeby **nie zmieniać żadnej istniejącej**.
+- Lockfile generujemy npm-em z tabeli (10.9.2), a nie nowszym.
+
+</details>
+
 ## Zasady
 
 <details>
@@ -53,11 +87,35 @@ Gdyby ktoś chciał regularnie uruchamiać testy i utrzymywać to repozytorium, 
 </details>
 
 <details>
-<summary><b>Testy, które padają przez defekt aplikacji, zostają i są oznaczone jako <code>known-failure</code>.</b></summary>
+<summary><b>Test, który nie przechodzi, zostaje w zestawie i ma jedną z dwóch grup: <code>known-defect</code> albo <code>requirements-unclear</code>.</b></summary>
 
-- Test dokumentuje defekt. Wyłączenie go (`enabled = false`) albo odwrócenie wyniku (`expectedExceptions`) ukryłoby problem.
-- Oznaczenie: komentarz `// KNOWN FAILURE: <powód>`, a w `@Test` `groups = "known-failure"` i `description = "KNOWN FAILURE: ..."`. Przy data providerze do osobnej metody przenosimy tylko przypadki, które padają.
-- Uruchomienie bez nich: `mvn test -DexcludedGroups=known-failure`.
+| Grupa | Kiedy | Co sprawdza test |
+|---|---|---|
+| `known-defect` | Potwierdziliśmy, że to błąd: aplikacja łamie wymaganie, specyfikację OpenAPI albo własną, jawnie zapisaną intencję w kodzie | Zachowanie **oczekiwane**, więc test pada, dopóki błąd nie zostanie naprawiony |
+| `requirements-unclear` | Nie wiadomo, jak powinno być: wymaganie milczy albo da się je czytać na dwa sposoby | Zachowanie, które **uznajemy za właściwe** w naszej interpretacji, opisanej w komentarzu |
+
+Dlaczego tak:
+- Rozdzielamy dwie różne informacje. `known-defect` znaczy „do naprawy”, `requirements-unclear` znaczy „do ustalenia z właścicielem wymagań”. Jedna wspólna grupa `known-failure` je mieszała.
+- Test `requirements-unclear` zastępuje dyskusję nad user story **powtarzalnym, automatycznym przypadkiem**. Pokazuje dokładnie, o które zachowanie pytamy, a po ustaleniu wystarczy zostawić test albo odwrócić asercję.
+- Wyłączenie testu (`enabled = false`, `@Disabled`) albo odwrócenie wyniku (`expectedExceptions`) ukryłoby problem, więc tego nie robimy.
+
+Oznaczenie:
+- TestNG: komentarz `// KNOWN DEFECT: <powód>` albo `// REQUIREMENTS UNCLEAR: <pytanie i nasza interpretacja>`, a w `@Test` `groups = "..."` i `description` z tym samym prefiksem.
+- JUnit 5 (unit BE): `@Tag("known-defect")` / `@Tag("requirements-unclear")` z takim samym komentarzem.
+- Przy data providerze do osobnej metody przenosimy tylko przypadki, które padają. Gdy przypadki należą do różnych grup, każda grupa dostaje swoją metodę.
+
+Uruchamianie:
+- Pełny przebieg pokazuje wszystkie znane problemy: `mvn test`.
+- Zielony przebieg: `mvn test -DexcludedGroups=known-defect,requirements-unclear`. Tak budujemy BE przed startem aplikacji (`mvn clean install -DexcludedGroups=...`), bo inaczej `install` przerwie się na testach z tych grup.
+
+</details>
+
+<details>
+<summary><b>Testy przeglądarkowe domyślnie idą headless. Okno przeglądarki włącza <code>-Dheaded=true</code>.</b></summary>
+
+- Jedna konwencja dla wszystkich klas uruchamiających przeglądarkę (`PlaywrightRunner`, `MockedPlaywrightRunner`): `.setHeadless(!Boolean.getBoolean("headed"))`.
+- Headless nie zabiera fokusu i nie otwiera okien przy każdym przebiegu. Działa też na maszynie bez ekranu, np. w CI.
+- Flaga `headed` jest domyślnie wyłączona (brak właściwości = `false`), więc nie trzeba jej podawać. Włącza się ją tylko do debugowania. Podobnie nazywa się opcja w Playwright CLI (`--headed`).
 
 </details>
 
@@ -78,7 +136,8 @@ Gdyby ktoś chciał regularnie uruchamiać testy i utrzymywać to repozytorium, 
 <summary><b>1. <code>BookingValidator</code>: konflikt rezerwacji dla tego samego emaila daje 409, rezerwacje rozłączne przechodzą.</b></summary>
 
 - To najważniejsza logika biznesowa w BE, a do tej pory była sprawdzana tylko przez API.
-- Do sprawdzenia: nakładające się daty, rozłączne daty, inny email z tymi samymi datami i **wspólny dzień graniczny** (wyjazd = przyjazd). Obecnie wspólny dzień jest traktowany jako konflikt. Patrz defekt 6.
+- Do sprawdzenia: nakładające się daty, rozłączne daty, inny email z tymi samymi datami i **wspólny dzień graniczny** (wyjazd = przyjazd).
+- Wspólny dzień graniczny: `requirements-unclear` (rozbieżność 6). Test oczekuje konwencji hotelowej (dzień wyjazdu jest wolny dla kolejnego pobytu), a obecny kod zwraca 409, więc test pada.
 
 </details>
 
@@ -87,7 +146,16 @@ Gdyby ktoś chciał regularnie uruchamiać testy i utrzymywać to repozytorium, 
 
 - Jeden test na oba walidatory, bo różnią się tylko traktowaniem dzisiejszej daty.
 - Do sprawdzenia: wczoraj, dziś, jutro i niepoprawny format.
-- Wartością jest tu precyzja granicy, której przez API nie da się sprawdzić deterministycznie, np. tuż przed północą.
+- Wartością jest tu precyzja granicy „dziś”, której przez API nie da się sprawdzić bez ryzyka.
+- Do walidatorów wstrzykujemy `java.time.Clock`. Dziś wołają `LocalDate.now()` bez argumentów, więc test zależy od zegara systemowego i nie może sprawdzić granicy deterministycznie.
+  - Walidatory to zwykłe klasy, a nie beany Springa: `BookingValidator.validateCreateBookingRequest(...)` jest statyczne i sam tworzy pozostałe walidatory przez `new`.
+  - Każdy walidator dostaje drugi konstruktor z parametrem `Clock`. Konstruktor bezargumentowy zostaje i używa `Clock.systemDefaultZone()`. `BookingValidator` dostaje przeciążenie z parametrem `Clock`, a obecna sygnatura deleguje do niego z zegarem systemowym.
+  - `BookingController` i zachowanie aplikacji się nie zmieniają.
+  - W testach podajemy `Clock.fixed(...)`. Dzięki temu można sprawdzić przypadek „tuż przed północą” i testy nie zależą od dnia, w którym są uruchamiane.
+- Dlaczego warto zmienić kod BE:
+  - Unit testy BE i tak wymagają commita do repozytorium backendu (nowe `src/test/java`), więc jedna zmiana więcej w tym samym repo nic nie kosztuje organizacyjnie.
+  - Zmiana nie wpływa na pracę developerów: kontrakt API, logika walidacji i sposób uruchamiania aplikacji zostają te same. Korzystają z niej tylko testerzy.
+  - To ten sam rodzaj zmiany pod testowalność co eksport schematu Zod w UI (Unit UI 1).
 
 </details>
 
@@ -101,10 +169,12 @@ Do sprawdzenia: koniec po początku (OK), ta sama data, koniec przed początkiem
 ### Unit UI (`travel-anywhere-ui`)
 
 <details>
-<summary><b>1. Schemat Zod formularza rezerwacji: granice liczby gości, wymagane pola, email.</b></summary>
+<summary><b>1. Schemat Zod formularza rezerwacji, wyeksportowany z <code>HotelReservationForm.tsx</code> i testowany jako czysta funkcja: granice liczby gości, wymagane pola, email.</b></summary>
 
-- Czysta funkcja, najtańszy test w UI.
-- Do sprawdzenia: 1 i 10 gości (OK), 0 i 11 (błąd), brak wymaganych pól, niepoprawny email.
+- Do sprawdzenia: 1 i 10 gości (OK), 0 i 11 (błąd), brak wymaganych pól, niepoprawny email, a także treść komunikatów błędów zdefiniowanych w schemacie.
+- Jedyna zmiana w kodzie UI to dodanie `export` przy schemacie. Zachowanie aplikacji się nie zmienia.
+- Dlaczego eksportujemy: i tak modyfikujemy `travel-anywhere-ui` (zależności testowe, konfiguracja Vitest, skrypt `npm test`), więc udostępnienie schematu do testów jest naturalnym krokiem. Test czystej funkcji jest szybszy i nie zależy od Formika ani DOM, a błąd wskazuje wprost na regułę walidacji.
+- To, co użytkownik faktycznie widzi w formularzu, sprawdza Integracyjne UI 4. Tam wychodzi rozbieżność 9: schemat ma poprawne komunikaty, a `zod-formik-adapter` je gubi.
 
 </details>
 
@@ -128,7 +198,10 @@ Komponent prezentacyjny bez sieci i mapy, więc idealny do React Testing Library
 <details>
 <summary><b>1. Poprawny <code>POST /booking</code> zwraca sukces z identyfikatorem, a <code>GET /booking</code> zawiera nową rezerwację.</b></summary>
 
-Happy path i podstawowy kontrakt HTTP.
+- Happy path i podstawowy kontrakt HTTP.
+- Odpowiedź `POST` jest niezgodna ze specyfikacją: OpenAPI (`booking-api.yml`) obiecuje JSON `{"id": ...}`, a BE zwraca tekst `Booking created successfully with ID: <uuid>`.
+  - Test happy path wyciąga ID z tekstu i przechodzi, żeby dalsze scenariusze mogły z niego korzystać.
+  - Osobny test oczekuje JSON-a ze specyfikacji i ma grupę `known-defect` (rozbieżność 8). Specyfikacja to kontrakt API, więc to potwierdzony błąd, a nie niejasność.
 
 </details>
 
@@ -136,7 +209,8 @@ Happy path i podstawowy kontrakt HTTP.
 <summary><b>2. Brakujące pola, niepoprawny email albo niepoprawne daty dają 400, a rezerwacja nie jest zapisywana.</b></summary>
 
 - Walidacja Bean Validation z wygenerowanego modelu działa tylko w działającym Springu, dlatego testujemy ją na tym poziomie.
-- Pusty email (`""`) jest akceptowany. To defekt oznaczony jako `known-failure`.
+- Pusty email (`""`) jest akceptowany: `known-defect` (rozbieżność 7), bo pole jest wymagane.
+- `username@domain` jest akceptowany: `requirements-unclear`. Według RFC i Jakarta `@Email` to poprawny adres, a wymagania nie mówią, czy domena musi mieć kropkę.
 
 </details>
 
@@ -181,7 +255,10 @@ Tych stanów nie da się wywołać na prawdziwym Sabre na żądanie.
 <details>
 <summary><b>4. Niepoprawny formularz nie wysyła POST, a błąd BE pokazuje komunikat i nie kasuje wpisanych danych.</b></summary>
 
-Mock `localhost:8080` zwraca 400 albo 409, a test sprawdza, że nie wyszło żadne żądanie przy niepoprawnym formularzu.
+- Mock `localhost:8080` zwraca 400 albo 409, a test sprawdza, że nie wyszło żadne żądanie przy niepoprawnym formularzu.
+- Dwa dodatkowe testy z grupami:
+  - Puste imię, nazwisko i email pokazują ogólne „Required” zamiast komunikatów zapisanych w schemacie (np. „First name is required”): `known-defect` (rozbieżność 9). Kod jawnie definiuje te komunikaty, a `zod-formik-adapter` zamienia `""` na `undefined`, więc nigdy się nie pokazują.
+  - Przy 400 lub 409 z BE UI pokazuje tylko „Error during booking creation.” i gubi powód (np. komunikat o konflikcie dat): `requirements-unclear` (rozbieżność 10). Wymaganie `hotel-booking.md` nie mówi, jaki komunikat ma się pojawić. Test oczekuje, że użytkownik zobaczy powód z BE.
 
 </details>
 
@@ -195,9 +272,9 @@ W pierwotnym planie ten scenariusz był w E2E. Przenieśliśmy go tutaj, bo wyma
 ### E2E (`travel-anywhere-ui-qa`, prawdziwy Sabre i BE)
 
 <details>
-<summary><b>1. Logowanie ATK udostępnia wyszukiwanie i link Bookings, a bez logowania Bookings nie pokazuje danych. Druga część to <code>known-failure</code>.</b></summary>
+<summary><b>1. Logowanie ATK udostępnia wyszukiwanie i link Bookings, a bez logowania Bookings nie pokazuje danych. Druga część to <code>known-defect</code>.</b></summary>
 
-- Wymagania deklarują ochronę danych, ale UI nie wymusza logowania na `/bookings` (defekt 2), więc ta asercja padnie. Oznaczamy ją od razu.
+- `user-authentication.md` wprost mówi „Authentication is required for booking and viewing bookings”, a UI nie wymusza logowania na `/bookings` (rozbieżność 2). Wymaganie jest jednoznaczne, więc to `known-defect`.
 - Ten scenariusz pokrywa też logowanie, które pominęliśmy w unit teście `LoginPanel`.
 
 </details>
@@ -234,17 +311,24 @@ Główna ścieżka użytkownika. Część pokrywa już `FilterTests`, więc go r
 
 </details>
 
-## Zaobserwowane rozbieżności (do zgłoszenia jako defekty)
+## Zaobserwowane rozbieżności
 
 <details>
-<summary><b>7 rozbieżności między wymaganiami a implementacją. Rozwiń, żeby zobaczyć listę.</b></summary>
+<summary><b>10 rozbieżności między wymaganiami, specyfikacją a implementacją. 7 z nich ma test (kolumna „Test”). Rozwiń, żeby zobaczyć listę.</b></summary>
 
-1. `Location` nie renderuje pola Country, chociaż wymagają go wymagania projektu.
-2. Logowanie ATK zapisuje token bez weryfikacji, a `/bookings` nie wymaga uwierzytelnienia. Wymagania deklarują ochronę rezerwacji i danych użytkownika.
-3. Wymaganie Location Search mówi o przyciskach radiowych, a UI renderuje checkboxy (`Form.Check`). Trzeba ustalić, czy wybór wielu kategorii jest zamierzony.
-4. Widok Bookings nie pokazuje statusu rezerwacji, chociaż wymaganie go wymienia.
-5. BE trzyma rezerwacje tylko w pamięci (znikają po restarcie), a API nie uwierzytelnia dostępu.
-6. Walidator konfliktów traktuje wspólny dzień graniczny (wyjazd = przyjazd) jako nakładanie się. Trzeba doprecyzować semantykę pobytów.
-7. Pusty email (`""`) przechodzi walidację BE, chociaż pole jest wymagane.
+| # | Rozbieżność | Klasyfikacja | Test |
+|---|---|---|---|
+| 1 | `Location` nie renderuje pola Country, chociaż wymagają go wymagania projektu. | defekt | — |
+| 2 | Logowanie ATK zapisuje token bez weryfikacji, a `/bookings` nie wymaga uwierzytelnienia, choć `user-authentication.md` tego wymaga. | `known-defect` | E2E 1 |
+| 3 | Wymaganie Location Search mówi o przyciskach radiowych, a UI renderuje checkboxy (`Form.Check`). Trzeba ustalić, czy wybór wielu kategorii jest zamierzony. | niejasne wymaganie | — |
+| 4 | Widok Bookings nie pokazuje statusu rezerwacji, chociaż wymaganie go wymienia. | defekt | — |
+| 5 | BE trzyma rezerwacje tylko w pamięci (znikają po restarcie), a API nie uwierzytelnia dostępu. | defekt architektury, poza zakresem testów | — |
+| 6 | Walidator konfliktów traktuje wspólny dzień graniczny (wyjazd = przyjazd) jako nakładanie się. Semantyka pobytów nie jest opisana. | `requirements-unclear` | Unit BE 1 |
+| 7 | Pusty email (`""`) przechodzi walidację BE, chociaż pole jest wymagane. Do tego `username@domain` przechodzi, a nie wiadomo, czy powinien. | `known-defect` / `requirements-unclear` | API 2 |
+| 8 | `POST /booking` zwraca tekst zamiast JSON-a `{"id": ...}` ze specyfikacji OpenAPI. | `known-defect` | API 1 |
+| 9 | Puste imię, nazwisko i email pokazują „Required” zamiast komunikatów zdefiniowanych w schemacie formularza. | `known-defect` | Integracyjne UI 4 |
+| 10 | Przy 400 lub 409 z BE formularz pokazuje ogólny komunikat i gubi powód odrzucenia. | `requirements-unclear` | Integracyjne UI 4 |
+
+Rozbieżności 1, 3 i 4 nie mają testu. Można je dopisać jako kolejne przypadki.
 
 </details>
