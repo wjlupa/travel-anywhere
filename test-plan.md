@@ -102,6 +102,7 @@ Dlaczego tak:
 Oznaczenie:
 - TestNG: komentarz `// KNOWN DEFECT: <powód>` albo `// REQUIREMENTS UNCLEAR: <pytanie i nasza interpretacja>`, a w `@Test` `groups = "..."` i `description` z tym samym prefiksem.
 - JUnit 5 (unit BE): `@Tag("known-defect")` / `@Tag("requirements-unclear")` z takim samym komentarzem.
+- Vitest (unit UI): nazwa testu zaczyna się od `[known-defect]` albo `[requirements-unclear]`, nad testem jest taki sam komentarz. Vitest nie ma grup jak TestNG, a `test.fails` odwraca wynik, więc go nie używamy. Zielony przebieg: `npx vitest run -t '^(?!.*\[(known-defect|requirements-unclear)\])'` (`.*`, bo pełna nazwa testu zaczyna się od nazwy bloku `describe`).
 - Przy data providerze do osobnej metody przenosimy tylko przypadki, które padają. Gdy przypadki należą do różnych grup, każda grupa dostaje swoją metodę.
 
 Uruchamianie:
@@ -128,6 +129,16 @@ Uruchamianie:
 
 </details>
 
+<details>
+<summary><b>Wymaganie: testy nie mogą pokrywać wyłącznie ścieżek pozytywnych, a szczególną uwagę zwracamy na przypadki brzegowe. Każdy scenariusz poniżej ma wprost wypisane przypadki negatywne i brzegowe.</b></summary>
+
+- **Przypadek negatywny** to niepoprawne dane wejściowe albo błąd zależności (BE, Sabre), na który aplikacja ma zareagować odrzuceniem albo komunikatem.
+- **Przypadek brzegowy** to wartość na granicy reguły i tuż za nią: obie strony granicy testujemy zawsze w parze, np. 1 i 0 gości, 10 i 11 gości, dziś i wczoraj, wspólny dzień wyjazdu i przyjazdu.
+- Granice bierzemy z trzech źródeł: wymagań (`travel-anywhere-requirements/`), specyfikacji OpenAPI (`booking-api.yml`) i schematu formularza UI. Gdy źródła podają różne granice (np. długość nazwiska: 40 w UI, 32 w BE), testujemy każdą z nich.
+- Testy E2E są celowo pozytywne: sprawdzają główne ścieżki użytkownika na prawdziwym systemie. Przypadki negatywne i brzegowe dla tych samych funkcji są niżej w piramidzie (unit, API, integracyjne UI), gdzie są tanie i deterministyczne. Wyjątkiem jest E2E 1, które ma ścieżkę negatywną (brak logowania, niepoprawny token).
+
+</details>
+
 ## Przypadki testowe
 
 ### Unit BE (`travel-anywhere-be`)
@@ -136,8 +147,12 @@ Uruchamianie:
 <summary><b>1. <code>BookingValidator</code>: konflikt rezerwacji dla tego samego emaila daje 409, rezerwacje rozłączne przechodzą.</b></summary>
 
 - To najważniejsza logika biznesowa w BE, a do tej pory była sprawdzana tylko przez API.
-- Do sprawdzenia: nakładające się daty, rozłączne daty, inny email z tymi samymi datami i **wspólny dzień graniczny** (wyjazd = przyjazd).
-- Wspólny dzień graniczny: `requirements-unclear` (rozbieżność 6). Test oczekuje konwencji hotelowej (dzień wyjazdu jest wolny dla kolejnego pobytu), a obecny kod zwraca 409, więc test pada.
+- Pozytywne: rozłączne daty, inny email z tymi samymi datami, pusta lista istniejących rezerwacji.
+- Negatywne: nakładające się daty, nowa rezerwacja w całości wewnątrz istniejącej, nowa rezerwacja obejmująca istniejącą, identyczny zakres dat.
+- Brzegowe:
+  - **Wspólny dzień graniczny** (wyjazd = przyjazd) w obu kolejnościach: `requirements-unclear` (`errors.txt`: „Walidator konfliktów traktuje wspólny dzień graniczny…”). Test oczekuje konwencji hotelowej (dzień wyjazdu jest wolny dla kolejnego pobytu), a obecny kod zwraca 409, więc test pada.
+  - Rezerwacje oddzielone dokładnie jednym wolnym dniem: brak konfliktu.
+  - Ten sam email różniący się wielkością liter: test sprawdza obecne zachowanie, bo wymagania tego nie określają.
 
 </details>
 
@@ -145,7 +160,9 @@ Uruchamianie:
 <summary><b>2. <code>FutureOrCurrentDateValidator</code> i <code>FutureDateValidator</code>: granica „dziś”.</b></summary>
 
 - Jeden test na oba walidatory, bo różnią się tylko traktowaniem dzisiejszej daty.
-- Do sprawdzenia: wczoraj, dziś, jutro i niepoprawny format.
+- Pozytywne: data daleko w przyszłości.
+- Negatywne: data daleko w przeszłości, niepoprawny format (`dd-MM-yyyy`, tekst, pusty string), nieistniejąca data (`2026-02-30`, `2026-13-01`).
+- Brzegowe: wczoraj, dziś i jutro dla obu walidatorów, 29 lutego w roku przestępnym i nieprzestępnym, oraz „tuż przed północą” i „tuż po północy” przy zegarze ustawionym przez `Clock.fixed(...)`.
 - Wartością jest tu precyzja granicy „dziś”, której przez API nie da się sprawdzić bez ryzyka.
 - Do walidatorów wstrzykujemy `java.time.Clock`. Dziś wołają `LocalDate.now()` bez argumentów, więc test zależy od zegara systemowego i nie może sprawdzić granicy deterministycznie.
   - Walidatory to zwykłe klasy, a nie beany Springa: `BookingValidator.validateCreateBookingRequest(...)` jest statyczne i sam tworzy pozostałe walidatory przez `new`.
@@ -162,7 +179,9 @@ Uruchamianie:
 <details>
 <summary><b>3. <code>EndDateAfterStartDateValidator</code>: koniec po początku.</b></summary>
 
-Do sprawdzenia: koniec po początku (OK), ta sama data, koniec przed początkiem i niepoprawny format.
+- Pozytywne: koniec kilka dni po początku, zakres przechodzący przez koniec roku.
+- Negatywne: koniec przed początkiem, niepoprawny format którejkolwiek daty, brak (`null`) którejkolwiek daty.
+- Brzegowe: koniec równy początkowi (odrzucony) i koniec dokładnie dzień po początku (przyjęty).
 
 </details>
 
@@ -171,17 +190,26 @@ Do sprawdzenia: koniec po początku (OK), ta sama data, koniec przed początkiem
 <details>
 <summary><b>1. Schemat Zod formularza rezerwacji, wyeksportowany z <code>HotelReservationForm.tsx</code> i testowany jako czysta funkcja: granice liczby gości, wymagane pola, email.</b></summary>
 
-- Do sprawdzenia: 1 i 10 gości (OK), 0 i 11 (błąd), brak wymaganych pól, niepoprawny email, a także treść komunikatów błędów zdefiniowanych w schemacie.
+- Pozytywne: kompletne, poprawne dane.
+- Negatywne: brak każdego wymaganego pola osobno, niepoprawny email (bez `@`, bez domeny, ze spacją), data urodzenia w przyszłości, data startu w przeszłości, koniec przed początkiem. Przy każdym błędzie sprawdzamy też treść komunikatu zdefiniowanego w schemacie.
+- Brzegowe:
+  - liczba gości 1 i 10 (OK) oraz 0 i 11 (błąd);
+  - imię i nazwisko o długości 1 i 40 znaków (OK) oraz 0 i 41 (błąd);
+  - data startu dziś (wymaganie: „cannot be in the past”, więc ma przejść; UI ją odrzuca, więc ten przypadek to `known-defect`) i wczoraj;
+  - koniec równy początkowi (błąd) i dzień po początku (OK).
 - Jedyna zmiana w kodzie UI to dodanie `export` przy schemacie. Zachowanie aplikacji się nie zmienia.
 - Dlaczego eksportujemy: i tak modyfikujemy `travel-anywhere-ui` (zależności testowe, konfiguracja Vitest, skrypt `npm test`), więc udostępnienie schematu do testów jest naturalnym krokiem. Test czystej funkcji jest szybszy i nie zależy od Formika ani DOM, a błąd wskazuje wprost na regułę walidacji.
-- To, co użytkownik faktycznie widzi w formularzu, sprawdza Integracyjne UI 4. Tam wychodzi rozbieżność 9: schemat ma poprawne komunikaty, a `zod-formik-adapter` je gubi.
+- To, co użytkownik faktycznie widzi w formularzu, sprawdza Integracyjne UI 4. Tam wychodzi defekt z `errors.txt` „Puste pola formularza pokazują "Required"…”: schemat ma poprawne komunikaty, ale formularz ich nie pokazuje.
 
 </details>
 
 <details>
 <summary><b>2. <code>Location</code>: renderuje tylko dostępne pola, a przycisk Order pokazuje wyłącznie dla hotelu.</b></summary>
 
-Komponent prezentacyjny bez sieci i mapy, więc idealny do React Testing Library.
+- Komponent prezentacyjny bez sieci i mapy, więc idealny do React Testing Library.
+- Pozytywne: hotel z kompletem pól pokazuje wszystkie pola i przycisk Order prowadzący do `/form/{Id}`.
+- Negatywne: kategorie AIR, RAIL i CAR nie mają przycisku Order.
+- Brzegowe: lokalizacja bez żadnego pola opcjonalnego (tylko nazwa) i lokalizacja z każdym polem opcjonalnym brakującym osobno. Brakujące pole nie może się wyświetlić jako pusta etykieta (wymaganie: „If field is missing it should not be displayed”).
 
 </details>
 
@@ -189,6 +217,9 @@ Komponent prezentacyjny bez sieci i mapy, więc idealny do React Testing Library
 <summary><b>3. <code>LoginPanel</code>: przełącznik „use ATK” zmienia zestaw pól.</b></summary>
 
 - Testujemy tylko przełączanie pól.
+- Pozytywne: domyślnie widać pole ATK.
+- Negatywne: gdy przełącznik jest wyłączony, pola ATK nie ma w DOM (a nie jest tylko ukryte), a gdy jest włączony, nie ma pól login i hasło.
+- Brzegowe: podwójne przełączenie wraca do stanu początkowego.
 - Logowanie z nawigacją i zapisem cookie wymagałoby mockowania `next/navigation` i `react-cookie`, czyli dużo setupu jak na unit test. To pokrywa E2E 1.
 
 </details>
@@ -198,10 +229,11 @@ Komponent prezentacyjny bez sieci i mapy, więc idealny do React Testing Library
 <details>
 <summary><b>1. Poprawny <code>POST /booking</code> zwraca sukces z identyfikatorem, a <code>GET /booking</code> zawiera nową rezerwację.</b></summary>
 
-- Happy path i podstawowy kontrakt HTTP.
+- Happy path i podstawowy kontrakt HTTP. To jedyny scenariusz API, który jest celowo pozytywny. Ścieżki negatywne i brzegowe dla `POST` są w API 2–4.
+- Brzegowe: `GET /booking` na świeżym BE zwraca pustą listę `[]`, a nie błąd.
 - Odpowiedź `POST` jest niezgodna ze specyfikacją: OpenAPI (`booking-api.yml`) obiecuje JSON `{"id": ...}`, a BE zwraca tekst `Booking created successfully with ID: <uuid>`.
   - Test happy path wyciąga ID z tekstu i przechodzi, żeby dalsze scenariusze mogły z niego korzystać.
-  - Osobny test oczekuje JSON-a ze specyfikacji i ma grupę `known-defect` (rozbieżność 8). Specyfikacja to kontrakt API, więc to potwierdzony błąd, a nie niejasność.
+  - Osobny test oczekuje JSON-a ze specyfikacji i ma grupę `known-defect` (`errors.txt`: „POST /booking zwraca tekst zamiast JSON-a…”). Specyfikacja to kontrakt API, więc to potwierdzony błąd, a nie niejasność.
 
 </details>
 
@@ -209,7 +241,14 @@ Komponent prezentacyjny bez sieci i mapy, więc idealny do React Testing Library
 <summary><b>2. Brakujące pola, niepoprawny email albo niepoprawne daty dają 400, a rezerwacja nie jest zapisywana.</b></summary>
 
 - Walidacja Bean Validation z wygenerowanego modelu działa tylko w działającym Springu, dlatego testujemy ją na tym poziomie.
-- Pusty email (`""`) jest akceptowany: `known-defect` (rozbieżność 7), bo pole jest wymagane.
+- Negatywne: brak każdego wymaganego pola osobno (`null`), pusty `hotelId`, niepoprawny email, data startu w przeszłości, koniec przed początkiem, data urodzenia w przyszłości, niepoprawny format daty, ciało, które nie jest JSON-em.
+- Brzegowe (każda granica z obu stron):
+  - `hotelName`, `firstName`, `lastName`: 1 znak (400) i 2 znaki (OK);
+  - `lastName`: 32 znaki (OK) i 33 znaki (400). Spec BE ma `maxLength: 32`, a UI i wymaganie pozwalają na 40;
+  - data startu dziś (OK) i wczoraj (400);
+  - koniec równy początkowi (400) i dzień po początku (OK).
+- Po każdym 400 sprawdzamy, że rezerwacja nie została zapisana.
+- Pusty email (`""`) jest akceptowany: `known-defect` (`errors.txt`: „Walidacja emaila w BE”), bo pole jest wymagane.
 - `username@domain` jest akceptowany: `requirements-unclear`. Według RFC i Jakarta `@Email` to poprawny adres, a wymagania nie mówią, czy domena musi mieć kropkę.
 
 </details>
@@ -217,7 +256,9 @@ Komponent prezentacyjny bez sieci i mapy, więc idealny do React Testing Library
 <details>
 <summary><b>3. Liczba gości: 1 i 10 dają sukces, 0 i 11 dają 400.</b></summary>
 
-Wartości graniczne zakresu ze specyfikacji OpenAPI.
+- Wartości graniczne zakresu 1–10 ze specyfikacji OpenAPI i wymagania `hotel-booking.md`.
+- Brzegowe: 1 i 10 (OK) oraz 0 i 11 (400).
+- Negatywne: liczba ujemna (-1), brak pola, wartość niecałkowita (`2.5`) i tekst (`"two"`).
 
 </details>
 
@@ -225,6 +266,8 @@ Wartości graniczne zakresu ze specyfikacji OpenAPI.
 <summary><b>4. Nakładająca się rezerwacja dla tego samego emaila daje 409, a <code>GET ?name=</code> filtruje wyniki (brak dopasowań daje pustą listę).</b></summary>
 
 - Test unit sprawdza logikę konfliktu, a ten test sprawdza, że trafia ona do odpowiedzi HTTP jako 409 z komunikatem.
+- Negatywne: nakładająca się rezerwacja daje 409 i nie jest zapisywana.
+- Brzegowe: wspólny dzień graniczny przez HTTP (ta sama klasyfikacja co w Unit BE 1), filtr `?name=` z pustą wartością, filtr dopasowujący część imienia, filtr bez dopasowań (pusta lista, a nie 404).
 - Test wymaga unikalnych danych, bo stan BE jest współdzielony.
 
 </details>
@@ -234,21 +277,27 @@ Wartości graniczne zakresu ze specyfikacji OpenAPI.
 <details>
 <summary><b>1. Kliknięcie mapy wysyła do Sabre klikniętą pozycję i pokazuje wyniki z markerem.</b></summary>
 
-Mock pozwala sprawdzić treść żądania (współrzędne), czego test na prawdziwym Sabre nie zweryfikuje.
+- Mock pozwala sprawdzić treść żądania (współrzędne), czego test na prawdziwym Sabre nie zweryfikuje.
+- Brzegowe: kliknięcie poza środkiem mapy (współrzędne muszą się zgadzać z miejscem kliknięcia, a nie ze środkiem), drugie kliknięcie zastępuje poprzednie wyniki i marker zamiast je dokładać.
+- Negatywne: patrz Integracyjne UI 3 (pusta odpowiedź i błąd Sabre).
 
 </details>
 
 <details>
 <summary><b>2. Zmiana kategorii aktualizuje listę i markery. Hotel ma przycisk Order, pozostałe kategorie go nie mają.</b></summary>
 
-Stała odpowiedź z mocka daje powtarzalną liczbę wyników w każdej kategorii.
+- Stała odpowiedź z mocka daje powtarzalną liczbę wyników w każdej kategorii.
+- Negatywne: AIR, RAIL i CAR nie mają przycisku Order.
+- Brzegowe: odznaczenie wszystkich kategorii (lista i mapa bez wyników), odznaczenie i ponowne zaznaczenie kategorii przywraca jej wyniki, kategoria bez żadnych wyników w odpowiedzi.
 
 </details>
 
 <details>
 <summary><b>3. Pusta odpowiedź Sabre pokazuje „No results found…”, a błąd Sabre pokazuje komunikat błędu.</b></summary>
 
-Tych stanów nie da się wywołać na prawdziwym Sabre na żądanie.
+- Scenariusz w całości negatywny. Tych stanów nie da się wywołać na prawdziwym Sabre na żądanie.
+- Negatywne: Sabre zwraca 500, Sabre zwraca 401 (wygasły token). Wymaganie `location-search.md` podaje dokładny komunikat: „Failed to fetch locations. You may not be logged in.”
+- Brzegowe: pusta lista wyników (`GeoSearchResult: []`) pokazuje „No results found…”, a nie błąd.
 
 </details>
 
@@ -256,16 +305,25 @@ Tych stanów nie da się wywołać na prawdziwym Sabre na żądanie.
 <summary><b>4. Niepoprawny formularz nie wysyła POST, a błąd BE pokazuje komunikat i nie kasuje wpisanych danych.</b></summary>
 
 - Mock `localhost:8080` zwraca 400 albo 409, a test sprawdza, że nie wyszło żadne żądanie przy niepoprawnym formularzu.
+- Negatywne: niepoprawny formularz (brak POST), BE zwraca 400, BE zwraca 409. Przy każdym błędzie wpisane dane zostają w polach, a adres strony się nie zmienia.
+- Brzegowe, gdzie granice UI i BE się różnią:
+  - nazwisko 33–40 znaków przechodzi walidację UI, a BE odrzuca je przez `maxLength: 32`;
+  - imię albo nazwisko z 1 znakiem przechodzi walidację UI, a BE wymaga co najmniej 2;
+  - data startu dziś: BE ją przyjmuje, a UI prawdopodobnie odrzuca jako przeszłą.
+
+  Te trzy przypadki mają własne pozycje w `errors.txt` z klasyfikacją: długości imienia i nazwiska to `requirements-unclear`, dzisiejsza data startu to `known-defect`.
 - Dwa dodatkowe testy z grupami:
-  - Puste imię, nazwisko i email pokazują ogólne „Required” zamiast komunikatów zapisanych w schemacie (np. „First name is required”): `known-defect` (rozbieżność 9). Kod jawnie definiuje te komunikaty, a `zod-formik-adapter` zamienia `""` na `undefined`, więc nigdy się nie pokazują.
-  - Przy 400 lub 409 z BE UI pokazuje tylko „Error during booking creation.” i gubi powód (np. komunikat o konflikcie dat): `requirements-unclear` (rozbieżność 10). Wymaganie `hotel-booking.md` nie mówi, jaki komunikat ma się pojawić. Test oczekuje, że użytkownik zobaczy powód z BE.
+  - Puste imię, nazwisko i email pokazują ogólne „Required” zamiast komunikatów zapisanych w schemacie (np. „First name is required”): `known-defect` (`errors.txt`: „Puste pola formularza pokazują "Required"…”).
+  - Przy 400 lub 409 z BE UI pokazuje tylko „Error during booking creation.” i gubi powód (np. komunikat o konflikcie dat): `requirements-unclear` (`errors.txt`: „Przy 400 albo 409 z BE formularz pokazuje ogólny komunikat…”). Wymaganie `hotel-booking.md` nie mówi, jaki komunikat ma się pojawić. Test oczekuje, że użytkownik zobaczy powód z BE.
 
 </details>
 
 <details>
 <summary><b>5. Widok Bookings: pusta lista pokazuje stan pusty, a błąd BE pokazuje komunikat.</b></summary>
 
-W pierwotnym planie ten scenariusz był w E2E. Przenieśliśmy go tutaj, bo wymaga mocka albo wyłączenia BE, więc nie jest testem całego systemu.
+- W pierwotnym planie ten scenariusz był w E2E. Przenieśliśmy go tutaj, bo wymaga mocka albo wyłączenia BE, więc nie jest testem całego systemu.
+- Negatywne: BE zwraca 500 albo nie odpowiada. Wymaganie `view-bookings.md` podaje komunikat „Error! Can't get Bookings!”.
+- Brzegowe: pusta lista `[]` pokazuje stan pusty, a nie błąd. Lista z jedną rezerwacją i lista z wieloma rezerwacjami renderują się poprawnie.
 
 </details>
 
@@ -274,15 +332,18 @@ W pierwotnym planie ten scenariusz był w E2E. Przenieśliśmy go tutaj, bo wyma
 <details>
 <summary><b>1. Logowanie ATK udostępnia wyszukiwanie i link Bookings, a bez logowania Bookings nie pokazuje danych. Druga część to <code>known-defect</code>.</b></summary>
 
-- `user-authentication.md` wprost mówi „Authentication is required for booking and viewing bookings”, a UI nie wymusza logowania na `/bookings` (rozbieżność 2). Wymaganie jest jednoznaczne, więc to `known-defect`.
+- `user-authentication.md` wprost mówi „Authentication is required for booking and viewing bookings”, a UI nie wymusza logowania na `/bookings` (`errors.txt`: „Logowanie ATK nie weryfikuje tokenu…”). Wymaganie jest jednoznaczne, więc to `known-defect`.
 - Ten scenariusz pokrywa też logowanie, które pominęliśmy w unit teście `LoginPanel`.
+- Pozytywne: poprawny token odblokowuje wyszukiwanie.
+- Negatywne: brak logowania (`/bookings` nie może pokazać danych: `known-defect`), niepoprawny token „abc” (wymaganie: „Failed login attempts show an error alert”; UI nie pokazuje alertu, więc to też `known-defect`, ta sama pozycja w `errors.txt`).
 
 </details>
 
 <details>
 <summary><b>2. Wyszukanie, filtr na hotele i przejście przyciskiem Order do formularza wybranego hotelu.</b></summary>
 
-Główna ścieżka użytkownika. Część pokrywa już `FilterTests`, więc go rozbudowujemy.
+- Główna ścieżka użytkownika. Część pokrywa już `FilterTests`, więc go rozbudowujemy.
+- Celowo pozytywny. Przypadki negatywne i brzegowe dla wyszukiwania i filtrów są w Integracyjnych UI 1–3.
 
 </details>
 
@@ -291,6 +352,7 @@ Główna ścieżka użytkownika. Część pokrywa już `FilterTests`, więc go r
 
 - Jedyny test, który sprawdza prawdziwy kontrakt UI–BE.
 - Rozbudowujemy istniejący `BasicTests.shouldCreateBooking`. Lokator powinien szukać konkretnej rezerwacji (unikalny email), a nie pierwszego `.hotelName`, wtedy test przestanie zależeć od restartu BE.
+- Celowo pozytywny. Przypadki negatywne i brzegowe formularza i API są w Unit UI 1, API 2–4 i Integracyjnym UI 4.
 
 </details>
 
@@ -311,24 +373,15 @@ Główna ścieżka użytkownika. Część pokrywa już `FilterTests`, więc go r
 
 </details>
 
-## Zaobserwowane rozbieżności
+## Znane defekty i rozbieżności
 
 <details>
-<summary><b>10 rozbieżności między wymaganiami, specyfikacją a implementacją. 7 z nich ma test (kolumna „Test”). Rozwiń, żeby zobaczyć listę.</b></summary>
+<summary><b>Wszystkie znane defekty i rozbieżności, razem z krokami reprodukcji, są w <code>errors.txt</code>. Plan odwołuje się do pozycji po tytule.</b></summary>
 
-| # | Rozbieżność | Klasyfikacja | Test |
-|---|---|---|---|
-| 1 | `Location` nie renderuje pola Country, chociaż wymagają go wymagania projektu. | defekt | — |
-| 2 | Logowanie ATK zapisuje token bez weryfikacji, a `/bookings` nie wymaga uwierzytelnienia, choć `user-authentication.md` tego wymaga. | `known-defect` | E2E 1 |
-| 3 | Wymaganie Location Search mówi o przyciskach radiowych, a UI renderuje checkboxy (`Form.Check`). Trzeba ustalić, czy wybór wielu kategorii jest zamierzony. | niejasne wymaganie | — |
-| 4 | Widok Bookings nie pokazuje statusu rezerwacji, chociaż wymaganie go wymienia. | defekt | — |
-| 5 | BE trzyma rezerwacje tylko w pamięci (znikają po restarcie), a API nie uwierzytelnia dostępu. | defekt architektury, poza zakresem testów | — |
-| 6 | Walidator konfliktów traktuje wspólny dzień graniczny (wyjazd = przyjazd) jako nakładanie się. Semantyka pobytów nie jest opisana. | `requirements-unclear` | Unit BE 1 |
-| 7 | Pusty email (`""`) przechodzi walidację BE, chociaż pole jest wymagane. Do tego `username@domain` przechodzi, a nie wiadomo, czy powinien. | `known-defect` / `requirements-unclear` | API 2 |
-| 8 | `POST /booking` zwraca tekst zamiast JSON-a `{"id": ...}` ze specyfikacji OpenAPI. | `known-defect` | API 1 |
-| 9 | Puste imię, nazwisko i email pokazują „Required” zamiast komunikatów zdefiniowanych w schemacie formularza. | `known-defect` | Integracyjne UI 4 |
-| 10 | Przy 400 lub 409 z BE formularz pokazuje ogólny komunikat i gubi powód odrzucenia. | `requirements-unclear` | Integracyjne UI 4 |
-
-Rozbieżności 1, 3 i 4 nie mają testu. Można je dopisać jako kolejne przypadki.
+- Plan opisuje, **jak** testujemy. `errors.txt` opisuje, **co** jest zepsute albo niejasne i jak to odtworzyć ręcznie. Dzięki temu listę defektów można przekazać developerom albo właścicielowi wymagań bez całego planu.
+- Każda pozycja w `errors.txt` ma klasyfikację (`known-defect`, `requirements-unclear` albo pozycja bez testu), źródło oczekiwania (wymaganie albo specyfikacja), zachowanie oczekiwane i faktyczne, kroki reprodukcji, powiązany test i miejsce w kodzie.
+- Każdy może w dowolnym momencie dopisać swoją obserwację na końcu `errors.txt`, w tym samym formacie. Nie musi to być wynik testu: wystarczy coś zauważonego w kodzie albo przy ręcznym klikaniu, a niepotwierdzone pozycje mają oznaczenie NIEPOTWIERDZONE.
+- Pozycji nie numerujemy. Numeracja wymaga utrzymania (przy usunięciu albo wstawieniu pozycji) i powoduje konflikty, gdy dwie osoby dopiszą coś równolegle na różnych branchach. Pozycję identyfikuje tytuł.
+- Nowy defekt znaleziony przez test najpierw dopisujemy do `errors.txt`, a dopiero potem oznaczamy test grupą.
 
 </details>
