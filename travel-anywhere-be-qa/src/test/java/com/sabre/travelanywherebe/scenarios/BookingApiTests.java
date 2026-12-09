@@ -35,14 +35,28 @@ public class BookingApiTests {
     public Object[][] invalidEmailProvider() {
         return new Object[][] {
                 { null, "email is null" },
-                { "", "empty email string" },
                 { "plainaddress", "missing @ and domain" },
                 { "@missingusername.com", "missing username before @" },
                 { "username@.com", "domain starts with a dot" },
-                { "username@domain", "missing top-level domain" },
                 { "username@domain..com", "double dot in domain" },
                 { "username with spaces@domain.com", "email contains spaces" }
         };
+
+    // KNOWN FAILURE: the BE accepts these emails (returns 200).
+    @DataProvider(name = "knownFailingInvalidEmailProvider")
+    public Object[][] knownFailingInvalidEmailProvider() {
+        return new Object[][] {
+                // - "": defect in the BE. Email is required, but @NotNull @Email accepts an empty string.
+                { "", "empty email string" },
+                // - "username@domain": valid according to RFC 5322 and Jakarta @Email. The expectation needs to be confirmed in the requirements.
+                { "username@domain", "missing top-level domain" }
+        };
+    }
+
+    @Test(dataProvider = "knownFailingInvalidEmailProvider", groups = "known-failure",
+            description = "KNOWN FAILURE: BE accepts these emails, see comment on the data provider")
+    public void testCreateBookingWithInvalidEmailShouldFailKnownIssue(String invalidEmail, String description) {
+        testCreateBookingWithInvalidEmailShouldFail(invalidEmail, description);
     }
 
     @Test(dataProvider = "invalidEmailProvider")
