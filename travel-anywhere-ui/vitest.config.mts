@@ -2,7 +2,7 @@ import {fileURLToPath} from "node:url";
 import {defineConfig} from "vitest/config";
 
 export default defineConfig({
-    // tsconfig has "jsx": "preserve" (Next.js compiles JSX itself), so Vitest needs its own JSX setting.
+    // tsconfig ma "jsx": "preserve" (JSX kompiluje Next.js), więc Vitest potrzebuje własnego ustawienia.
     esbuild: {
         jsx: "automatic",
     },
@@ -14,7 +14,6 @@ export default defineConfig({
     test: {
         environment: "jsdom",
         include: ["**/*.test.{ts,tsx}"],
-        exclude: ["node_modules/**", ".next/**"],
         setupFiles: ["./vitest.setup.ts"],
     },
 });

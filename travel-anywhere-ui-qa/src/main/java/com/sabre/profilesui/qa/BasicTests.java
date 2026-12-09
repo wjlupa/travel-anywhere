@@ -8,6 +8,7 @@ import com.sabre.profilesui.qa.components.pages.MainPage;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 
+import java.time.LocalDate;
 import java.util.UUID;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
@@ -21,22 +22,34 @@ public class BasicTests extends PlaywrightRunner {
         mainPage.open().clickOnMap().waitForLocations().openFirstHotelReservation();
     }
 
+    // Plan testów, E2E 3: rezerwacja wysłana z formularza pojawia się na stronie Bookings.
     @Test
     public void shouldCreateBooking() {
+        String email = "qa+" + UUID.randomUUID() + "@example.com";
+        LocalDate startDate = LocalDate.now().plusDays(30);
+        LocalDate endDate = startDate.plusDays(5);
+
         page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("First name")).fill("First Name");
         page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Last name")).fill("LastName");
-        page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Birth Date")).fill("2008-01-01");
-        page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Email"))
-                .fill("qa+" + UUID.randomUUID() + "@example.com");
-        page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Start Date")).fill("2028-01-01");
-        page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("End Date")).fill("2028-05-05");
+        page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Birth Date"))
+                .fill(LocalDate.now().minusYears(18).toString());
+        page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Email")).fill(email);
+        page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Start Date")).fill(startDate.toString());
+        page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("End Date")).fill(endDate.toString());
         page.getByRole(AriaRole.SPINBUTTON, new Page.GetByRoleOptions().setName("Number Of Guests")).fill("5");
         Locator hotelName = page.locator(".hotelName");
         hotelName.waitFor();
         String bookedHotelName = hotelName.textContent();
         page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Submit")).click();
         page.waitForURL("**/bookings");
-        assertThat(page.locator(".hotelName")).hasText(bookedHotelName);
+
+        Locator booking = page.locator(".list-group-item").filter(new Locator.FilterOptions().setHasText(email));
+        assertThat(booking).hasCount(1);
+        assertThat(booking.locator(".hotelName")).hasText(bookedHotelName);
+        assertThat(booking).containsText(startDate.toString());
+        assertThat(booking).containsText(endDate.toString());
+        assertThat(booking).containsText("for 5 guests");
+        assertThat(booking).containsText("Booked by First Name LastName, email: " + email);
     }
 
     @Test

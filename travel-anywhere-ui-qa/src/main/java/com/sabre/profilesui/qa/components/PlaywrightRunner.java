@@ -1,12 +1,16 @@
 package com.sabre.profilesui.qa.components;
 
-import com.microsoft.playwright.*;
-import com.microsoft.playwright.options.AriaRole;
+import com.microsoft.playwright.Browser;
+import com.microsoft.playwright.BrowserType;
+import com.microsoft.playwright.Page;
+import com.microsoft.playwright.Playwright;
+import com.sabre.profilesui.qa.components.pages.LoginPage;
 import org.testng.annotations.AfterClass;
 import org.testng.annotations.BeforeClass;
 
+/** Baza testów E2E: prawdziwe UI, BE i Sabre, logowanie tokenem ATK z -DatkToken. */
 public abstract class PlaywrightRunner {
-    static String atkToken = System.getProperty("atkToken");
+    public static final String UI_URL = "http://localhost:3000";
 
     protected Playwright playwright;
     protected Browser browser;
@@ -17,18 +21,13 @@ public abstract class PlaywrightRunner {
         playwright = Playwright.create();
         browser = playwright.chromium().launch(new BrowserType.LaunchOptions()
                 .setHeadless(!Boolean.getBoolean("headed")));
-        page = browser.newContext().newPage();
+        page = browser.newContext(new Browser.NewContextOptions().setBaseURL(UI_URL)).newPage();
 
-        page.navigate("http://localhost:3000/");
-        page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Login")).click();
-        page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("ATK Token")).click();
-        page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("ATK Token")).fill(atkToken);
-        page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Login")).click();
+        new LoginPage(page).open().loginWithAtk(System.getProperty("atkToken"));
     }
 
     @AfterClass(alwaysRun = true)
     public void tearDown() {
-        page.close();
         browser.close();
         playwright.close();
     }
