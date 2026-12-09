@@ -33,14 +33,15 @@ public class BookingApiTests {
 
     @DataProvider(name = "invalidEmailProvider")
     public Object[][] invalidEmailProvider() {
-        return new Object[][] {
-                { null, "email is null" },
-                { "plainaddress", "missing @ and domain" },
-                { "@missingusername.com", "missing username before @" },
-                { "username@.com", "domain starts with a dot" },
-                { "username@domain..com", "double dot in domain" },
-                { "username with spaces@domain.com", "email contains spaces" }
+        return new Object[][]{
+                {null, "email is null"},
+                {"plainaddress", "missing @ and domain"},
+                {"@missingusername.com", "missing username before @"},
+                {"username@.com", "domain starts with a dot"},
+                {"username@domain..com", "double dot in domain"},
+                {"username with spaces@domain.com", "email contains spaces"}
         };
+    }
 
     // KNOWN FAILURE: the BE accepts these emails (returns 200).
     @DataProvider(name = "knownFailingInvalidEmailProvider")
