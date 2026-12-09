@@ -2,40 +2,82 @@ package com.sabre.profilesui.qa.components.pages;
 
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
-import com.microsoft.playwright.options.WaitForSelectorState;
-import com.sabre.profilesui.qa.components.LocationList;
+import com.microsoft.playwright.options.AriaRole;
+
+import java.util.List;
 
 public class MainPage {
+    private static final List<String> CATEGORIES = List.of("HOTEL", "AIR", "RAIL", "CAR");
+
     private final Page page;
-    private final LocationList locationList;
 
     public MainPage(Page page) {
         this.page = page;
-        this.locationList = new LocationList(page);
     }
 
     public MainPage open() {
-        page.navigate("http://localhost:3000");
+        page.navigate("/");
+        map().waitFor();
         return this;
     }
 
     public MainPage clickOnMap() {
-        page.locator(".leaflet-container").click();
+        map().click();
         return this;
     }
 
     public MainPage waitForLocations() {
-        page.locator(".location").first().waitFor(new Locator.WaitForOptions()
-                .setState(WaitForSelectorState.VISIBLE));
+        locations().first().waitFor();
+        return this;
+    }
+
+    public MainPage showOnlyCategory(String category) {
+        for (String other : CATEGORIES) {
+            if (!other.equals(category)) {
+                categoryCheckbox(other).uncheck();
+            }
+        }
         return this;
     }
 
     public MainPage openFirstHotelReservation() {
-        page.locator(".location .btn").first().click();
+        orderButtons().first().click();
         return this;
     }
 
-    public LocationList getLocationList() {
-        return locationList;
+    public Locator map() {
+        return page.locator(".leaflet-container");
+    }
+
+    public Locator categoryCheckbox(String category) {
+        return page.locator("input[name=\"" + category.toLowerCase() + "\"]");
+    }
+
+    public Locator locations() {
+        return page.locator(".location");
+    }
+
+    public Locator locationsNotInCategory(String category) {
+        return locations().filter(new Locator.FilterOptions().setHasNotText("Category: " + category));
+    }
+
+    public Locator locationNames() {
+        return locations().locator("h6");
+    }
+
+    public Locator orderButtons() {
+        return locations().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Order"));
+    }
+
+    public Locator resultMarkers() {
+        return page.locator("img.leaflet-marker-icon[src$=\".svg\"]");
+    }
+
+    public Locator noResultsMessage() {
+        return page.getByText("No results found. Click on map to select different location.");
+    }
+
+    public Locator alert() {
+        return page.locator(".alert");
     }
 }

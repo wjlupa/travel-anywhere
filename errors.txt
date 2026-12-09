@@ -465,7 +465,7 @@ Kroki reprodukcji:
   1. Utwórz rezerwację curl-em jak w "Logowanie ATK nie weryfikuje tokenu...", krok 1.
   2. Otwórz http://localhost:3000/bookings i obejrzyj drugi wiersz pozycji.
 
-Powiązany test: Integracyjne UI 5 (MockedUiTests.shouldRenderBookingDatesInRequiredFormat, grupa known-defect).
+Powiązany test: Integracyjne UI 5 (MockedUiTests.shouldShowBookingDatesInRequiredFormat, grupa known-defect).
 Miejsce w kodzie:
 - travel-anywhere-ui/app/bookings/page.tsx:69
 
@@ -514,7 +514,7 @@ Kroki reprodukcji:
   2. (UI, z ATK) W formularzu rezerwacji wpisz takie samo nazwisko i wyślij. Walidacja UI
      przepuszcza, a po wysłaniu pojawia się "Error! Error during booking creation.".
 
-Powiązany test: API 2 (brzegowe 32/33), Integracyjne UI 4 (brzegowe UI vs BE).
+Powiązany test: API 2 (brzegowe 32/33).
 Miejsce w kodzie:
 - travel-anywhere-ui/components/HotelReservationForm.tsx:9
 - travel-anywhere-be/src/main/resources/spec/booking-api.yml:105
@@ -542,7 +542,7 @@ Kroki reprodukcji:
   2. (UI, z ATK) W formularzu wpisz imię "J" i wyślij. Faktycznie: walidacja UI przepuszcza,
      potem "Error! Error during booking creation.".
 
-Powiązany test: API 2 (brzegowe 1/2 znaki), Integracyjne UI 4 (brzegowe UI vs BE).
+Powiązany test: API 2 (brzegowe 1/2 znaki).
 Miejsce w kodzie:
 - travel-anywhere-ui/components/HotelReservationForm.tsx:8-9
 - travel-anywhere-be/src/main/resources/spec/booking-api.yml:101, 104
@@ -571,7 +571,7 @@ Kroki reprodukcji:
   3. Oczekiwane: brak błędu przy Start Date. Faktycznie: "Start date cannot be in the past".
   Potwierdzone 2026-12-09 w przeglądarce i testem unit schematu.
 
-Powiązany test: Unit UI 1 (brzegowe: data startu dziś), Integracyjne UI 4.
+Powiązany test: Unit UI 1 (brzegowe: data startu dziś).
 Miejsce w kodzie:
 - travel-anywhere-ui/components/HotelReservationForm.tsx:14-16
 
@@ -715,3 +715,29 @@ Kroki reprodukcji:
 Powiązany test: Unit UI 2 (Location.test.tsx, "[known-defect] shows a distance of 0 KM").
 Miejsce w kodzie:
 - travel-anywhere-ui/components/Location.tsx:20
+
+
+========================================================================
+Formularz UI przyjmuje dzisiejszą datę urodzenia
+========================================================================
+Klasyfikacja: known-defect
+
+Źródło oczekiwania:
+- travel-anywhere-requirements/ui/hotel-booking.md: Birth Date "must be in the past".
+
+Oczekiwane: dzisiejsza data urodzenia jest odrzucana w formularzu komunikatem
+"Birth date cannot be in the future".
+Faktyczne: schemat Zod sprawdza tylko max(new Date()). Data "dziś" jest parsowana jako
+północ UTC, czyli wcześniej niż "teraz", więc przechodzi walidację.
+
+Kroki reprodukcji:
+  Warunki: UI uruchomione (BE i ATK niepotrzebne do samej walidacji).
+  1. Otwórz http://localhost:3000/form/100126882.
+  2. Wypełnij poprawnie wszystkie pola, Birth Date ustaw na <dziś>, kliknij "Submit".
+  3. Oczekiwane: błąd pod Birth Date. Faktycznie: brak błędu walidacji i wysłany POST.
+  Potwierdzone testem unit (schemat wywołany bezpośrednio), 2026-12-09.
+
+Powiązany test: Unit UI 1 (HotelReservationForm.test.ts, "[known-defect] rejects a birth date
+of today").
+Miejsce w kodzie:
+- travel-anywhere-ui/components/HotelReservationForm.tsx:10-12 (max(new Date())).

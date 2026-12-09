@@ -83,6 +83,18 @@ Gdyby ktoś chciał regularnie uruchamiać testy i utrzymywać to repozytorium, 
 - Mock nie jest tu optymalizacją pod CI. Stanów błędu (błąd Sabre, błąd BE, pusta odpowiedź) nie da się wywołać na żądanie na prawdziwych usługach.
 - UI wysyła wszystkie żądania z przeglądarki (komponenty `"use client"`, axios), więc `page.route` przechwytuje zarówno Sabre, jak i `localhost:8080`.
 - Logowanie ATK zapisuje token w cookie bez weryfikacji, więc w tych testach wystarczy dowolny string.
+- Wszystkie mocki są w jednej klasie `components/mocks/ApiMocks.java`. Test mówi tylko, jaką odpowiedź chce dostać (`mocks.geoSearch(...)`, `mocks.bookingsError(500)`), a szczegóły formatu Sabre i BE są w jednym miejscu.
+- Mock odpowiada stałą treścią i nie odtwarza logiki BE (walidacji, konfliktów, zapisu). Mock z własną walidacją sprawdzałby sam siebie, a nie BE, i rozjeżdżałby się z prawdziwym kodem. Reguły BE sprawdzają API 2–4.
+
+</details>
+
+<details>
+<summary><b>Testy Playwright używają page objectów. Test nie zawiera selektorów CSS.</b></summary>
+
+- Każda strona UI ma swoją klasę w `components/pages/`: `LoginPage`, `MainPage`, `BookingFormPage`, `BookingsPage`. Te same klasy wykorzystują testy E2E i integracyjne UI.
+- Gdy zmieni się znacznik w UI, poprawiamy jeden page object, a nie każdy test.
+- Page object zwraca `Locator`, a asercje (`assertThat`) zostają w teście. Dzięki temu z testu od razu widać, co jest sprawdzane.
+- Wyjątek: `BasicTests` (E2E 3, Wojtek) zostaje w pierwotnym stylu, z lokatorami w teście. Nie przepisujemy go, żeby nie zmieniać cudzego scenariusza.
 
 </details>
 
@@ -135,7 +147,8 @@ Uruchamianie:
 
 - **Przypadek negatywny** to niepoprawne dane wejściowe albo błąd zależności (BE, Sabre), na który aplikacja ma zareagować odrzuceniem albo komunikatem.
 - **Przypadek brzegowy** to wartość na granicy reguły i tuż za nią: obie strony granicy testujemy zawsze w parze, np. 1 i 0 gości, 10 i 11 gości, dziś i wczoraj, wspólny dzień wyjazdu i przyjazdu.
-- Granice bierzemy z trzech źródeł: wymagań (`travel-anywhere-requirements/`), specyfikacji OpenAPI (`booking-api.yml`) i schematu formularza UI. Gdy źródła podają różne granice (np. długość nazwiska: 40 w UI, 32 w BE), testujemy każdą z nich.
+- Granice bierzemy z trzech źródeł: wymagań (`travel-anywhere-requirements/`), specyfikacji OpenAPI (`booking-api.yml`) i schematu formularza UI. Gdy źródła podają różne granice (np. długość nazwiska: 40 w UI, 32 w BE), każdą testujemy tam, gdzie jest zaimplementowana: granice UI w Unit UI 1, granice BE w API 2.
+- Jeden przypadek na ścieżkę w kodzie. Gdy dwa wejścia przechodzą przez ten sam kod (np. Sabre 500 i 401 trafiają do jednego `catch` z jednym komunikatem), testujemy jedno z nich. To projekt szkoleniowy, więc wolimy mniej testów, które łatwo przeczytać i utrzymać, niż pełną kombinatorykę. Przy każdym scenariuszu niżej punkt „Czego nie testujemy” mówi, co pominęliśmy i dlaczego.
 - Testy E2E są celowo pozytywne: sprawdzają główne ścieżki użytkownika na prawdziwym systemie. Przypadki negatywne i brzegowe dla tych samych funkcji są niżej w piramidzie (unit, API, integracyjne UI), gdzie są tanie i deterministyczne. Wyjątkiem jest E2E 1, które ma ścieżkę negatywną (brak logowania, niepoprawny token).
 
 </details>
@@ -193,14 +206,20 @@ Uruchamianie:
 <summary><b>1. Schemat Zod formularza rezerwacji, wyeksportowany z <code>HotelReservationForm.tsx</code> i testowany jako czysta funkcja: granice liczby gości, wymagane pola, email.</b></summary>
 
 - Pozytywne: kompletne, poprawne dane.
-- Negatywne: brak każdego wymaganego pola osobno, niepoprawny email (bez `@`, bez domeny, ze spacją), data urodzenia w przyszłości, data startu w przeszłości, koniec przed początkiem. Przy każdym błędzie sprawdzamy też treść komunikatu zdefiniowanego w schemacie.
+- Negatywne: puste imię i nazwisko, niepoprawny email (`username@`), data urodzenia w przyszłości, data startu w przeszłości, koniec przed początkiem. Przy każdym błędzie sprawdzamy też treść komunikatu zdefiniowanego w schemacie.
 - Brzegowe:
   - liczba gości 1 i 10 (OK) oraz 0 i 11 (błąd);
-  - imię i nazwisko o długości 1 i 40 znaków (OK) oraz 0 i 41 (błąd);
+  - imię o długości 1 i 40 znaków (OK) oraz 0 i 41 (błąd);
   - data startu dziś (wymaganie: „cannot be in the past”, więc ma przejść; UI ją odrzuca, więc ten przypadek to `known-defect`) i wczoraj;
+  - data urodzenia wczoraj (OK), dziś (wymaganie: „must be in the past”, więc błąd; schemat ją przyjmuje, więc to `known-defect`) i jutro (błąd);
+  - Testy z datą „dziś” zależą od strefy czasowej. Schemat porównuje `new Date("YYYY-MM-DD")`, czyli północ UTC, z bieżącą chwilą. W Polsce między 00:00 a 01:00 (latem do 02:00) „dziś” w UTC to jeszcze wczoraj, więc oba testy `known-defect` z dzisiejszą datą (start i urodzenie) mogą wtedy przejść. Przypadki ±1 dzień są od tego niezależne.
   - koniec równy początkowi (błąd; schemat go przyjmuje, więc to `known-defect`) i dzień po początku (OK).
 - Jedyna zmiana w kodzie UI to dodanie `export` przy schemacie. Zachowanie aplikacji się nie zmienia.
 - Dlaczego eksportujemy: i tak modyfikujemy `travel-anywhere-ui` (zależności testowe, konfiguracja Vitest, skrypt `npm test`), więc udostępnienie schematu do testów jest naturalnym krokiem. Test czystej funkcji jest szybszy i nie zależy od Formika ani DOM, a błąd wskazuje wprost na regułę walidacji.
+- Czego nie testujemy:
+  - Braku każdego pola osobno (pole nieobecne w obiekcie). Komunikat „Required” pochodzi wtedy z Zoda, a nie z naszego schematu, więc test sprawdzałby bibliotekę.
+  - Wielu wariantów niepoprawnego emaila. Wszystkie sprawdza ta sama reguła `z.string().email()`, więc jeden przypadek wystarczy.
+  - Granic długości nazwiska. Nazwisko ma w schemacie tę samą regułę co imię (`min(1)`, `max(40)`), więc test byłby kopią.
 - To, co użytkownik faktycznie widzi w formularzu, sprawdza Integracyjne UI 4. Tam wychodzi defekt z `errors.txt` „Puste pola formularza pokazują "Required"…”: schemat ma poprawne komunikaty, ale formularz ich nie pokazuje.
 
 </details>
@@ -209,9 +228,10 @@ Uruchamianie:
 <summary><b>2. <code>Location</code>: renderuje tylko dostępne pola, a przycisk Order pokazuje wyłącznie dla hotelu.</b></summary>
 
 - Komponent prezentacyjny bez sieci i mapy, więc idealny do React Testing Library.
-- Pozytywne: hotel z kompletem pól pokazuje wszystkie pola i przycisk Order prowadzący do `/form/{Id}`.
+- Pozytywne: hotel pokazuje nazwę, odległość, adres i kraj (kraj to `known-defect`, bo UI go nie wyświetla), przycisk Order prowadzi do `/form/{Id}`, a kliknięcie karty zaznacza lokalizację.
 - Negatywne: kategorie AIR, RAIL i CAR nie mają przycisku Order.
-- Brzegowe: lokalizacja bez żadnego pola opcjonalnego (tylko nazwa) i lokalizacja z każdym polem opcjonalnym brakującym osobno. Brakujące pole nie może się wyświetlić jako pusta etykieta (wymaganie: „If field is missing it should not be displayed”). Odległość 0 to wartość, a nie brak pola, więc musi się wyświetlić (`known-defect`, bo UI ją ukrywa).
+- Brzegowe: lokalizacja bez pól opcjonalnych (tylko nazwa) nie pokazuje pustych etykiet (wymaganie: „If field is missing it should not be displayed”). Odległość 0 to wartość, a nie brak pola, więc musi się wyświetlić (`known-defect`, bo UI ją ukrywa).
+- Czego nie testujemy: każdego brakującego pola osobno. Każde pole ma w `Location.tsx` własny, niezależny warunek, a jeden test ze wszystkimi polami brakującymi przechodzi przez wszystkie te warunki naraz.
 
 </details>
 
@@ -219,10 +239,12 @@ Uruchamianie:
 <summary><b>3. <code>LoginPanel</code>: przełącznik „use ATK” zmienia zestaw pól.</b></summary>
 
 - Testujemy tylko przełączanie pól.
-- Pozytywne: domyślnie widać pole ATK.
-- Negatywne: gdy przełącznik jest wyłączony, pola ATK nie ma w DOM (a nie jest tylko ukryte), a gdy jest włączony, nie ma pól login i hasło.
-- Brzegowe: podwójne przełączenie wraca do stanu początkowego.
-- Logowanie z nawigacją i zapisem cookie wymagałoby mockowania `next/navigation` i `react-cookie`, czyli dużo setupu jak na unit test. To pokrywa E2E 1.
+- Pozytywne: domyślnie jest tylko pole ATK, bez pól login i hasło.
+- Negatywne: po wyłączeniu przełącznika pole ATK znika (`queryByLabelText` zwraca `null`, czyli pola nie ma w DOM), a pojawiają się login i hasło (typ `password`).
+- Czego nie testujemy:
+  - Podwójnego przełączenia. Przełącznik to jedna zmienna stanu w React, więc powrót do stanu początkowego nie ma osobnej logiki.
+  - Atrybutów `name` pól. To szczegół implementacji, a użytkownik widzi pola po etykietach.
+  - Logowania z nawigacją i zapisem cookie. Wymagałoby mockowania `next/navigation` i `react-cookie`, czyli dużo setupu jak na unit test. To pokrywa E2E 1.
 
 </details>
 
@@ -279,9 +301,12 @@ Uruchamianie:
 <details>
 <summary><b>1. Kliknięcie mapy wysyła do Sabre klikniętą pozycję i pokazuje wyniki z markerem.</b></summary>
 
-- Mock pozwala sprawdzić treść żądania (współrzędne), czego test na prawdziwym Sabre nie zweryfikuje.
-- Brzegowe: kliknięcie poza środkiem mapy (współrzędne muszą się zgadzać z miejscem kliknięcia, a nie ze środkiem), drugie kliknięcie zastępuje poprzednie wyniki i marker zamiast je dokładać.
+- Mock pozwala sprawdzić treść żądania, czego test na prawdziwym Sabre nie zweryfikuje.
+- Pozytywne: kliknięcie środka mapy wysyła po jednym żądaniu na każdą kategorię (HOTEL, AIR, RAIL, CAR) ze współrzędnymi środka mapy, a lista i mapa pokazują wszystkie wyniki z markerami.
 - Negatywne: patrz Integracyjne UI 3 (pusta odpowiedź i błąd Sabre).
+- Czego nie testujemy:
+  - Kliknięcia poza środkiem mapy. Żeby sprawdzić współrzędne, test musiałby przeliczać piksele na stopnie tak jak Leaflet (rzut Web Mercator). To więcej matematyki niż samego testu, a UI i tak bierze współrzędne z eventu kliknięcia Leaflet.
+  - Drugiego kliknięcia zastępującego wyniki. Wymagałoby mocka, który na kolejne wyszukiwania odpowiada inaczej. UI zastępuje listę wyników jednym `setMarkers`, więc ryzyko jest małe.
 
 </details>
 
@@ -289,8 +314,11 @@ Uruchamianie:
 <summary><b>2. Zmiana kategorii aktualizuje listę i markery. Hotel ma przycisk Order, pozostałe kategorie go nie mają.</b></summary>
 
 - Stała odpowiedź z mocka daje powtarzalną liczbę wyników w każdej kategorii.
+- Pozytywne (data provider, po jednym przebiegu na kategorię): po zostawieniu jednej kategorii lista pokazuje tylko jej nazwy, a mapa tylko jej markery.
 - Negatywne: AIR, RAIL i CAR nie mają przycisku Order.
-- Brzegowe: odznaczenie wszystkich kategorii (lista i mapa bez wyników), odznaczenie i ponowne zaznaczenie kategorii przywraca jej wyniki, kategoria bez żadnych wyników w odpowiedzi.
+- Czego nie testujemy:
+  - Odznaczenia wszystkich kategorii ani odznaczenia i ponownego zaznaczenia. Przechodzą przez ten sam filtr listy kategorii, który sprawdza już test z jedną kategorią.
+  - Kategorii bez wyników w odpowiedzi. Pustą odpowiedź sprawdza Integracyjne UI 3.
 
 </details>
 
@@ -298,25 +326,28 @@ Uruchamianie:
 <summary><b>3. Pusta odpowiedź Sabre pokazuje „No results found…”, a błąd Sabre pokazuje komunikat błędu.</b></summary>
 
 - Scenariusz w całości negatywny. Tych stanów nie da się wywołać na prawdziwym Sabre na żądanie.
-- Negatywne: Sabre zwraca 500, Sabre zwraca 401 (wygasły token). Wymaganie `location-search.md` podaje dokładny komunikat: „Failed to fetch locations. You may not be logged in.”
-- Brzegowe: pusta lista wyników (`GeoSearchResult: []`) pokazuje „No results found…”, a nie błąd.
+- Negatywne: Sabre zwraca 500. Wymaganie `location-search.md` podaje dokładny komunikat: „Failed to fetch locations. You may not be logged in.”
+- Brzegowe: pusta lista wyników (`GeoSearchResult: []`) pokazuje „No results found…”, a nie błąd. Ten sam komunikat jest widoczny przed wyszukiwaniem, więc test najpierw czeka na wszystkie cztery żądania.
+- Czego nie testujemy: Sabre 401 (wygasły token) osobno. UI łapie każdy błąd w jednym `catch` i pokazuje ten sam komunikat, więc drugi status przechodzi przez ten sam kod.
 
 </details>
 
 <details>
 <summary><b>4. Niepoprawny formularz nie wysyła POST, a błąd BE pokazuje komunikat i nie kasuje wpisanych danych.</b></summary>
 
-- Mock `localhost:8080` zwraca 400 albo 409, a test sprawdza, że nie wyszło żadne żądanie przy niepoprawnym formularzu.
-- Negatywne: niepoprawny formularz (brak POST), BE zwraca 400, BE zwraca 409. Przy każdym błędzie wpisane dane zostają w polach, a adres strony się nie zmienia.
-- Brzegowe, gdzie granice UI i BE się różnią:
-  - nazwisko 33–40 znaków przechodzi walidację UI, a BE odrzuca je przez `maxLength: 32`;
-  - imię albo nazwisko z 1 znakiem przechodzi walidację UI, a BE wymaga co najmniej 2;
-  - data startu dziś: BE ją przyjmuje, a UI prawdopodobnie odrzuca jako przeszłą.
-
-  Te trzy przypadki mają własne pozycje w `errors.txt` z klasyfikacją: długości imienia i nazwiska to `requirements-unclear`, dzisiejsza data startu to `known-defect`.
+- Mock `localhost:8080` zapisuje wysłane żądania, więc test widzi, czy POST w ogóle wyszedł i co zawierał.
+- Pozytywne: poprawny formularz wysyła POST, a po 200 UI przechodzi na `/bookings`. W treści żądania sprawdzamy pola dodane przez stronę (`hotelId` z adresu, nazwa hotelu), email, format daty (`YYYY-MM-DD`) i liczbę gości jako liczbę. Tego nie sprawdzi E2E 3, bo widzi tylko wynik na liście, a nie treść żądania.
+  - Nie sprawdzamy każdego pola osobno. Pola formularza trafiają do żądania jednym spreadem `...formData`, więc ryzykiem jest ich format, a nie to, czy w ogóle zostały przekazane.
+- Negatywne:
+  - niepoprawny formularz (zły email, 0 gości) pokazuje komunikaty pod polami i nie wysyła POST. Komunikaty pojawiają się już przy wpisywaniu, a brak żądania nie daje żadnego zdarzenia, na które można poczekać, więc test po kliknięciu Submit czeka chwilę, zanim sprawdzi, że POST nie wyszedł;
+  - BE zwraca 409: UI pokazuje komunikat błędu, wpisane dane zostają w polach, a adres strony się nie zmienia.
 - Dwa dodatkowe testy z grupami:
   - Puste imię, nazwisko i email pokazują ogólne „Required” zamiast komunikatów zapisanych w schemacie (np. „First name is required”): `known-defect` (`errors.txt`: „Puste pola formularza pokazują "Required"…”).
   - Przy 400 lub 409 z BE UI pokazuje tylko „Error during booking creation.” i gubi powód (np. komunikat o konflikcie dat): `requirements-unclear` (`errors.txt`: „Przy 400 albo 409 z BE formularz pokazuje ogólny komunikat…”). Wymaganie `hotel-booking.md` nie mówi, jaki komunikat ma się pojawić. Test oczekuje, że użytkownik zobaczy powód z BE.
+- Czego nie testujemy:
+  - BE 400 obok 409. UI obsługuje oba statusy w tym samym `catch`, więc wystarczy jeden.
+  - Granic, w których UI i BE się różnią (nazwisko 33–40 znaków, imię lub nazwisko z 1 znakiem). Test musiałby mieć mock z walidacją BE, a wtedy sprawdzałby mock, a nie BE. Granice UI sprawdza Unit UI 1, granice BE API 2, a samą rozbieżność opisuje `errors.txt` z pytaniem do PO.
+  - Dzisiejszej daty startu. To ta sama reguła schematu, którą jako `known-defect` sprawdza już Unit UI 1.
 
 </details>
 
@@ -324,8 +355,14 @@ Uruchamianie:
 <summary><b>5. Widok Bookings: pusta lista pokazuje stan pusty, a błąd BE pokazuje komunikat.</b></summary>
 
 - W pierwotnym planie ten scenariusz był w E2E. Przenieśliśmy go tutaj, bo wymaga mocka albo wyłączenia BE, więc nie jest testem całego systemu.
-- Negatywne: BE zwraca 500 albo nie odpowiada. Wymaganie `view-bookings.md` podaje komunikat „Error! Can't get Bookings!”.
-- Brzegowe: pusta lista `[]` pokazuje stan pusty, a nie błąd. Lista z jedną rezerwacją i lista z wieloma rezerwacjami renderują się poprawnie.
+- Pozytywne: lista dwóch rezerwacji pokazuje nazwy obu hoteli.
+- Negatywne: BE zwraca 500. Wymaganie `view-bookings.md` podaje komunikat „Error! Can't get Bookings!”.
+- Brzegowe: pusta lista `[]` pokazuje stan pusty, a nie błąd.
+- Format wiersza dat („From: … to: …, for N guests”) to osobny test `known-defect` (`errors.txt`: „Widok Bookings: wiersz dat bez dwukropków…”).
+- Czego nie testujemy:
+  - BE, który nie odpowiada. UI obsługuje brak odpowiedzi i 500 w tym samym `catch`, z tym samym komunikatem.
+  - Osobno jednej i wielu rezerwacji. Lista to jedno `map` po tablicy, więc dwie rezerwacje sprawdzają oba przypadki.
+  - Każdego pola w każdym wierszu. Format wiersza sprawdza test `known-defect`, a nazwa hotelu wystarczy, żeby odróżnić rezerwacje.
 
 </details>
 
@@ -344,8 +381,10 @@ Uruchamianie:
 <details>
 <summary><b>2. Wyszukanie, filtr na hotele i przejście przyciskiem Order do formularza wybranego hotelu.</b></summary>
 
-- Główna ścieżka użytkownika. Część pokrywa już `FilterTests`, więc go rozbudowujemy.
+- Główna ścieżka użytkownika. Część pokrywa już `FilterTests`, więc go rozbudowujemy: filtr każdej kategorii to jeden test z data providerem, a osobny test klika Order przy pierwszym hotelu i sprawdza nazwę hotelu w formularzu.
 - Celowo pozytywny. Przypadki negatywne i brzegowe dla wyszukiwania i filtrów są w Integracyjnych UI 1–3.
+- Filtr sprawdzamy jako „nie ma karty z inną kategorią”, a nie pętlą po kartach: pętla po pustej liście nie wykonałaby żadnej asercji i test przeszedłby zawsze. Sabre cert może nie zwrócić wyników jakiejś kategorii, więc niepustej listy wymagamy tylko dla hoteli.
+- Czego nie testujemy: wyboru konkretnego (np. drugiego) hotelu ani adresu linku Order. Wyniki z Sabre cert zmieniają się w czasie, a powiązanie Order z `/form/{Id}` sprawdza Unit UI 2.
 
 </details>
 
