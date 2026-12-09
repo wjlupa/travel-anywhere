@@ -22,7 +22,6 @@ public class BasicTests extends PlaywrightRunner {
         mainPage.open().clickOnMap().waitForLocations().openFirstHotelReservation();
     }
 
-    // Plan testów, E2E 3: rezerwacja wysłana z formularza pojawia się na stronie Bookings.
     @Test
     public void shouldCreateBooking() {
         String email = "qa+" + UUID.randomUUID() + "@example.com";

@@ -8,7 +8,6 @@ import com.sabre.profilesui.qa.components.pages.LoginPage;
 import org.testng.annotations.AfterClass;
 import org.testng.annotations.BeforeClass;
 
-/** Baza testów E2E: prawdziwe UI, BE i Sabre, logowanie tokenem ATK z -DatkToken. */
 public abstract class PlaywrightRunner {
     public static final String UI_URL = "http://localhost:3000";
 

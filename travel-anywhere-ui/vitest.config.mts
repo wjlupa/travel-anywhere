@@ -2,7 +2,6 @@ import {fileURLToPath} from "node:url";
 import {defineConfig} from "vitest/config";
 
 export default defineConfig({
-    // tsconfig ma "jsx": "preserve" (JSX kompiluje Next.js), więc Vitest potrzebuje własnego ustawienia.
     esbuild: {
         jsx: "automatic",
     },

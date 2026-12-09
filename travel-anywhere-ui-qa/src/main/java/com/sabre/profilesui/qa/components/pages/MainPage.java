@@ -57,7 +57,6 @@ public class MainPage {
         return page.locator(".location");
     }
 
-    /** Karty wyników, które nie należą do podanej kategorii (karta pokazuje "Category: HOTEL" itd.). */
     public Locator locationsNotInCategory(String category) {
         return locations().filter(new Locator.FilterOptions().setHasNotText("Category: " + category));
     }
@@ -70,7 +69,6 @@ public class MainPage {
         return locations().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Order"));
     }
 
-    /** Markery wyników mają ikonę kategorii (.svg), marker klikniętego punktu ma domyślną ikonę Leaflet. */
     public Locator resultMarkers() {
         return page.locator("img.leaflet-marker-icon[src$=\".svg\"]");
     }

@@ -1,8 +1,6 @@
 import {describe, expect, it} from "vitest";
 import {formSchema} from "@/components/HotelReservationForm";
 
-// Unit UI 1: schemat Zod formularza rezerwacji (wymaganie: hotel-booking.md).
-
 function daysFromToday(days: number): string {
     const date = new Date();
     date.setDate(date.getDate() + days);
@@ -21,7 +19,6 @@ const valid = {
     numberOfGuests: 2,
 };
 
-/** Lista błędów walidacji jako pary [pole, komunikat]. */
 function errors(input: object): string[][] {
     const result = formSchema.safeParse(input);
     return result.success ? [] : result.error.issues.map((issue) => [issue.path.join("."), issue.message]);

@@ -4,7 +4,6 @@ import {CookiesProvider} from "react-cookie";
 import {describe, expect, it, vi} from "vitest";
 import LoginPanel from "@/components/LoginPanel";
 
-// Unit UI 3: przełącznik „use ATK”. Samo logowanie sprawdza E2E 1.
 vi.mock("next/navigation", () => ({
     useRouter: () => ({push: vi.fn()}),
 }));

@@ -4,7 +4,7 @@ import {describe, expect, it, vi} from "vitest";
 import Location from "@/components/Location";
 import {Category, LocationData} from "@/data/types/GeoLocations.types";
 
-// Unit UI 2. Wymaganie location-search.md: karta pokazuje nazwę, „Distance: <distance> KM”, „Address: <street>”
+// Wymaganie location-search.md: karta pokazuje nazwę, „Distance: <distance> KM”, „Address: <street>”
 // i „Country: <country>”. Brakujące pole nie jest wyświetlane. Przycisk Order mają tylko hotele.
 
 function location(overrides: Partial<LocationData> = {}): LocationData {

@@ -16,7 +16,6 @@ import java.util.List;
 
 import static com.sabre.profilesui.qa.components.PlaywrightRunner.UI_URL;
 
-/** Baza testów integracyjnych UI: prawdziwe jest tylko UI na :3000, Sabre i BE są mockowane. */
 public abstract class MockedPlaywrightRunner {
     protected Playwright playwright;
     protected Browser browser;

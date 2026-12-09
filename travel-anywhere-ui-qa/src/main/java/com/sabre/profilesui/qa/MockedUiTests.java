@@ -20,15 +20,12 @@ import static com.sabre.profilesui.qa.components.mocks.ApiMocks.*;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertTrue;
 
-/** Integracyjne UI 1-5 z test-plan.md. Sabre i BE są mockowane w {@link com.sabre.profilesui.qa.components.mocks.ApiMocks}. */
 public class MockedUiTests extends MockedPlaywrightRunner {
     private static final double MAP_CENTER_LAT = 50.066767;
     private static final double MAP_CENTER_LNG = 19.911600;
     private static final int ALL_RESULTS = 5;
     private static final String CONFLICT_REASON =
             "A booking already exists for this email within the specified date range.";
-
-    // ---------- 1. Kliknięcie mapy wysyła pozycję do Sabre i pokazuje wyniki ----------
 
     @Test(description = "Integracyjne UI 1: kliknięcie mapy wysyła pozycję do Sabre i pokazuje wyniki z markerami")
     public void shouldSearchClickedPositionAndShowResults() {
@@ -46,8 +43,6 @@ public class MockedUiTests extends MockedPlaywrightRunner {
             assertEquals(request.longitude(), MAP_CENTER_LNG, 0.001);
         }
     }
-
-    // ---------- 2. Filtr kategorii; przycisk Order tylko dla hoteli ----------
 
     @DataProvider
     public Object[][] categories() {
@@ -69,14 +64,11 @@ public class MockedUiTests extends MockedPlaywrightRunner {
         assertThat(mainPage.orderButtons()).hasCount(category.equals("HOTEL") ? expectedNames.length : 0);
     }
 
-    // ---------- 3. Brak wyników i błąd Sabre ----------
-
     @Test(description = "Integracyjne UI 3: pusta odpowiedź Sabre pokazuje 'No results found', a nie błąd")
     public void shouldShowNoResultsWhenSabreReturnsNothing() {
         List<GeoSearchRequest> requests = mocks.geoSearch(Map.of());
         MainPage mainPage = new MainPage(page).open().clickOnMap();
 
-        // Ten sam komunikat jest widoczny przed wyszukiwaniem, więc najpierw czekamy na wszystkie zapytania.
         page.waitForCondition(() -> requests.size() == CATEGORIES.size());
         assertThat(mainPage.noResultsMessage()).isVisible();
         assertThat(mainPage.alert()).hasCount(0);
@@ -91,8 +83,6 @@ public class MockedUiTests extends MockedPlaywrightRunner {
         assertThat(mainPage.locations()).hasCount(0);
     }
 
-    // ---------- 4. Formularz rezerwacji ----------
-
     @Test(description = "Integracyjne UI 4: niepoprawny formularz nie wysyła POST /booking")
     public void shouldNotSendBookingWhenFormIsInvalid() {
         mocks.hotelDetails();
@@ -106,8 +96,6 @@ public class MockedUiTests extends MockedPlaywrightRunner {
 
         assertThat(form.fieldError("email")).hasText("Invalid email address");
         assertThat(form.fieldError("numberOfGuests")).hasText("At least one guest is required");
-        // Komunikaty są widoczne już po wpisaniu danych, a brak POST nie daje zdarzenia, na które można poczekać.
-        // Bez tej pauzy błędnie wysłany POST mógłby nie zdążyć trafić do listy i test przeszedłby mimo defektu.
         page.waitForTimeout(1000);
         assertTrue(sentBookings.isEmpty(), "Nie powinno być POST /booking");
     }
@@ -176,8 +164,6 @@ public class MockedUiTests extends MockedPlaywrightRunner {
         assertThat(form.fieldError("lastName")).hasText("Last name is required");
         assertThat(form.fieldError("email")).hasText("Invalid email address");
     }
-
-    // ---------- 5. Widok Bookings ----------
 
     @Test(description = "Integracyjne UI 5: pusta lista rezerwacji pokazuje stan pusty, a nie błąd")
     public void shouldShowEmptyStateWhenThereAreNoBookings() {

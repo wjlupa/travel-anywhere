@@ -16,7 +16,6 @@ public class BookingFormPage {
         this.page = page;
     }
 
-    /** Poprawne dane formularza: etykieta pola -> wartość. Unikalny email, bo BE odrzuca duplikaty (409). */
     public static Map<String, String> validValues() {
         LocalDate today = LocalDate.now();
         Map<String, String> values = new LinkedHashMap<>();
@@ -49,7 +48,6 @@ public class BookingFormPage {
         return page.getByLabel(label, new Page.GetByLabelOptions().setExact(true));
     }
 
-    /** Komunikat walidacji pod polem, np. fieldError("email"). */
     public Locator fieldError(String fieldName) {
         return page.locator("." + fieldName + "Group .invalid-feedback");
     }
